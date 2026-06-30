@@ -1,0 +1,10 @@
+services:
+  garagedeployer:
+    build: .
+    image: garagedeployer:0.1.0
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - GARAGEDEPLOYER_DATA_DIR=/app/data
