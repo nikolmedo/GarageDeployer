@@ -1,0 +1,43 @@
+"""Use case: build a project's generated code into a deployable image."""
+
+from uuid import UUID
+
+from garagedeployer.domain.exceptions import GenerationNotFoundError, ProjectNotFoundError
+from garagedeployer.domain.models.build import Build, BuildStatus
+from garagedeployer.domain.models.project import ProjectStatus
+from garagedeployer.domain.ports.build_pipeline import BuildPipeline
+from garagedeployer.domain.ports.repository import ProjectRepository
+
+
+class BuildImage:
+    """Builds a project's generated code into a Docker image."""
+
+    def __init__(
+        self, project_repository: ProjectRepository, build_pipeline: BuildPipeline
+    ) -> None:
+        self._project_repository = project_repository
+        self._build_pipeline = build_pipeline
+
+    async def execute(self, project_id: UUID, generation_id: UUID) -> Build:
+        """Build a specific generation of a project's code and record the result."""
+        project = await self._project_repository.get(project_id)
+        if project is None:
+            raise ProjectNotFoundError(f"No project found with id {project_id}")
+
+        generation = next((g for g in project.generations if g.id == generation_id), None)
+        if generation is None:
+            raise GenerationNotFoundError(
+                f"No generation {generation_id} found in project {project_id}"
+            )
+
+        project.mark_for_deployment()  # validate_deployable() + transition_to(BUILDING)
+
+        build = await self._build_pipeline.build(project, generation)
+        project.builds.append(build)
+        if build.status == BuildStatus.FAILED:
+            try:
+                project.transition_to(ProjectStatus.FAILED)
+            except Exception:
+                pass  # best-effort; if already FAILED or transition invalid, ignore
+        await self._project_repository.save(project)
+        return build

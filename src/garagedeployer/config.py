@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     secrets_file: Path = Path("data/secrets.enc.json")
     db_health_check_timeout_seconds: float = 1.0
     db_health_check_retries: int = 10
+    cors_allowed_origins: list[str] = ["*"]
 
 
 @lru_cache

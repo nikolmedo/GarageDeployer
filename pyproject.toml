@@ -52,6 +52,13 @@ select = ["E", "F", "I", "UP", "B"]
 # oversight.
 ignore = ["UP042"]
 
+[tool.ruff.lint.flake8-bugbear]
+# B008 (function-call-in-default-argument) would otherwise flag every `Depends(...)`
+# default in api/dependencies.py and api/routes/**, which is FastAPI's own idiomatic
+# dependency-injection pattern (calls are cached per-request, not re-evaluated at
+# import time the way B008 warns about) -- not a real bug in this codebase.
+extend-immutable-calls = ["fastapi.Depends"]
+
 [tool.mypy]
 python_version = "3.12"
 disallow_untyped_defs = true

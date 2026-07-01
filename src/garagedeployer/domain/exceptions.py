@@ -165,3 +165,7 @@ class SecretEncryptionError(SecretManagementError):
 
 class DeploymentOrchestrationError(DomainError):
     """Base class for DeployProject use-case-level failures; wraps the root cause."""
+
+
+class GenerationNotFoundError(CodeGenerationError):
+    """Raised when a generation id is not found among a project's generations."""

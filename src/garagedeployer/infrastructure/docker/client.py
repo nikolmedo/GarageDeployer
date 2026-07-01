@@ -91,3 +91,7 @@ class DockerClient:
 
     async def exec_run(self, container: Any, cmd: str | list[str]) -> Any:
         return await asyncio.to_thread(container.exec_run, cmd)
+
+    async def ping(self) -> bool:
+        result: bool = await asyncio.to_thread(self._client.ping)
+        return result
