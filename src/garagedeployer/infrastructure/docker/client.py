@@ -64,3 +64,27 @@ class DockerClient:
     async def push_image(self, repository: str, tag: str = "latest") -> str:
         result: str = await asyncio.to_thread(self._client.images.push, repository, tag=tag)
         return result
+
+    async def build_image_with_logs(
+        self,
+        path: str,
+        tag: str,
+        dockerfile: str = "Dockerfile",
+        labels: dict[str, str] | None = None,
+    ) -> tuple[Any, list[str]]:
+        def _build() -> tuple[Any, list[str]]:
+            image, log_stream = self._client.images.build(
+                path=path, tag=tag, dockerfile=dockerfile, labels=labels or {}, rm=True
+            )
+            lines = [c["stream"].strip() for c in log_stream if c.get("stream", "").strip()]
+            return image, lines
+
+        result: tuple[Any, list[str]] = await asyncio.to_thread(_build)
+        return result
+
+    async def list_images(self, *, filters: dict[str, Any] | None = None) -> list[Any]:
+        result: list[Any] = await asyncio.to_thread(self._client.images.list, filters=filters)
+        return result
+
+    async def remove_image(self, image_id: str, *, force: bool = True) -> None:
+        await asyncio.to_thread(self._client.images.remove, image_id, force=force)

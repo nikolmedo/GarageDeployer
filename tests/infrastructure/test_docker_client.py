@@ -123,3 +123,39 @@ async def test_push_image_delegates_to_images_push() -> None:
 
     mock.images.push.assert_called_once_with("repo/image", tag="latest")
     assert result == "push-output"
+
+
+async def test_build_image_with_logs_drains_stream_into_lines() -> None:
+    client, mock = _client_with_mock()
+    mock.images.build.return_value = (
+        "image-obj",
+        [{"stream": "Step 1/2\n"}, {"stream": ""}],
+    )
+
+    image, lines = await client.build_image_with_logs(
+        "/path/to/build", "repo/image", labels={"a": "b"}
+    )
+
+    mock.images.build.assert_called_once_with(
+        path="/path/to/build", tag="repo/image", dockerfile="Dockerfile", labels={"a": "b"}, rm=True
+    )
+    assert image == "image-obj"
+    assert lines == ["Step 1/2"]
+
+
+async def test_list_images_delegates_to_images_list() -> None:
+    client, mock = _client_with_mock()
+    mock.images.list.return_value = ["img-a", "img-b"]
+
+    result = await client.list_images(filters={"label": "x=y"})
+
+    mock.images.list.assert_called_once_with(filters={"label": "x=y"})
+    assert result == ["img-a", "img-b"]
+
+
+async def test_remove_image_delegates_to_images_remove() -> None:
+    client, mock = _client_with_mock()
+
+    await client.remove_image("sha256:abc", force=True)
+
+    mock.images.remove.assert_called_once_with("sha256:abc", force=True)
