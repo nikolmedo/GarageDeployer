@@ -25,6 +25,15 @@ class Settings(BaseSettings):
     builds_dir: Path = Path("data/builds")
     terraform_dir: Path = Path("data/terraform")
     cdktf_executable: str = "cdktf"
+    llm_provider: str = "anthropic"
+    llm_model: str = "claude-opus-4-8"
+    llm_max_retries: int = 3
+    llm_retry_base_delay_seconds: float = 1.0
+    llm_max_output_tokens: int = 8192
+    openai_compat_base_url: str | None = None
+    openai_compat_api_key: str | None = None
+    openai_compat_model: str | None = None
+    generated_projects_dir: Path = Path("data/projects")
 
 
 @lru_cache

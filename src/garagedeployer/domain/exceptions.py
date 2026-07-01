@@ -85,3 +85,47 @@ class RegistryOperationError(DomainError):
 
 class ImagePushError(RegistryOperationError):
     """Raised when pushing an image to the local registry fails."""
+
+
+class CodeGenerationError(DomainError):
+    """Base class for LLM-driven code generation failures."""
+
+
+class LLMProviderError(CodeGenerationError):
+    """Raised when all configured LLM providers fail to produce a response."""
+
+
+class InvalidGenerationContextError(CodeGenerationError):
+    """Raised when context passed to CodeGenerator.generate is missing required keys."""
+
+
+class InvalidGeneratedCodeError(CodeGenerationError):
+    """Raised when an LLM response cannot be parsed into a file-path -> content map."""
+
+
+class SecretsDetectedError(CodeGenerationError):
+    """Raised when generated code contains what looks like a hardcoded secret."""
+
+
+class PathTraversalError(CodeGenerationError):
+    """Raised when a generated file path attempts to escape its project directory."""
+
+
+class MissingDockerfileError(CodeGenerationError):
+    """Raised when validated generated code has no Dockerfile."""
+
+
+class BuildPipelineError(DomainError):
+    """Base class for Docker build pipeline failures."""
+
+
+class NoBuildableServiceError(BuildPipelineError):
+    """Raised when a project has no WEB_APP/API_BACKEND service to build an image for."""
+
+
+class BuildNotFoundError(BuildPipelineError):
+    """Raised when get_logs is called for an unknown build id (in-memory cache miss)."""
+
+
+class ImagePruningError(BuildPipelineError):
+    """Raised when prune_images() is called directly and image listing/removal fails."""
