@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./data/garagedeployer.db"
     anthropic_api_key: str | None = None
     secret_key: str | None = None
+    docker_network_prefix: str = "gd-net"
+    registry_host: str = "localhost"
+    registry_port: int = 5000
+    builds_dir: Path = Path("data/builds")
+    terraform_dir: Path = Path("data/terraform")
+    cdktf_executable: str = "cdktf"
 
 
 @lru_cache
