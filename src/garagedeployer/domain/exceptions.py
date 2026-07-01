@@ -129,3 +129,39 @@ class BuildNotFoundError(BuildPipelineError):
 
 class ImagePruningError(BuildPipelineError):
     """Raised when prune_images() is called directly and image listing/removal fails."""
+
+
+class ProjectNotFoundError(DomainError):
+    """Raised when looking up a project by id that doesn't exist."""
+
+
+class DatabaseProvisioningError(DomainError):
+    """Base class for database-provisioning infrastructure failures."""
+
+
+class UnsupportedDatabaseTypeError(DatabaseProvisioningError):
+    """Raised when provision() is called with an unrecognized db_type."""
+
+
+class DatabaseHealthCheckError(DatabaseProvisioningError):
+    """Raised when a provisioned database fails to become healthy within retries."""
+
+
+class DatabaseNotFoundError(DatabaseProvisioningError):
+    """Raised when get_connection_string is called for an unknown/undiscoverable db_id."""
+
+
+class SecretManagementError(DomainError):
+    """Base class for secret-management infrastructure failures."""
+
+
+class SecretNotFoundError(SecretManagementError):
+    """Raised when retrieve/rotate/delete is called for an unknown secret key."""
+
+
+class SecretEncryptionError(SecretManagementError):
+    """Raised when a stored secret cannot be decrypted (bad key or corrupted data)."""
+
+
+class DeploymentOrchestrationError(DomainError):
+    """Base class for DeployProject use-case-level failures; wraps the root cause."""

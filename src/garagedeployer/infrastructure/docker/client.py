@@ -88,3 +88,6 @@ class DockerClient:
 
     async def remove_image(self, image_id: str, *, force: bool = True) -> None:
         await asyncio.to_thread(self._client.images.remove, image_id, force=force)
+
+    async def exec_run(self, container: Any, cmd: str | list[str]) -> Any:
+        return await asyncio.to_thread(container.exec_run, cmd)

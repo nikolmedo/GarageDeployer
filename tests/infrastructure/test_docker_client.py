@@ -159,3 +159,14 @@ async def test_remove_image_delegates_to_images_remove() -> None:
     await client.remove_image("sha256:abc", force=True)
 
     mock.images.remove.assert_called_once_with("sha256:abc", force=True)
+
+
+async def test_exec_run_delegates_to_container_exec_run() -> None:
+    client, _mock = _client_with_mock()
+    container = MagicMock()
+    container.exec_run.return_value = "exec-result"
+
+    result = await client.exec_run(container, ["echo", "hi"])
+
+    container.exec_run.assert_called_once_with(["echo", "hi"])
+    assert result == "exec-result"
