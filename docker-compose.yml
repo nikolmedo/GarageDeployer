@@ -8,3 +8,24 @@ services:
       - ./data:/app/data
     environment:
       - GARAGEDEPLOYER_DATA_DIR=/app/data
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    image: garagedeployer-frontend:0.1.0
+    expose:
+      - "3000"
+    depends_on:
+      - garagedeployer
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - frontend
+      - garagedeployer

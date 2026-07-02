@@ -64,6 +64,18 @@ These are the gates each phase must satisfy, taken from the plan; they are aspir
 - Single test (once test files exist): `uv run pytest path/to/test_file.py::test_name -v`
 - Frontend (Phase 7+): `npm run build`
 
+## Frontend (Phase 7+)
+
+`frontend/` is a Next.js 15 + TypeScript + Tailwind v4 + shadcn/ui dashboard, added in Phase 7. It talks
+to the backend exclusively over its public REST API (`/api/v1`) plus two WebSocket endpoints (build logs,
+deployment status) — it never imports backend Python code.
+
+- Dev: `cd frontend && npm install && npm run dev` (serves on `http://localhost:3000`)
+- Build gate: `cd frontend && npm run build` (must succeed — includes typecheck + lint)
+- Tests: `cd frontend && npm test` (Vitest + React Testing Library)
+- API base URL: `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8000` in dev; see `.env.local.example`)
+- No auth yet (Phase 8 concern) — every request is unauthenticated, matching the backend's current state.
+
 ## Key Technology Decisions (from the plan's rationale table)
 
 - **SQLite** for MVP: zero-config, fits self-hosted single-node, file-based backups.

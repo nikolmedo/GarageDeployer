@@ -16,6 +16,7 @@ data/
 .idea/
 .vscode/
 node_modules/
+.next/
 .terraform/
 *.tfstate*
 
