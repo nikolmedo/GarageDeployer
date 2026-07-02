@@ -1,20 +1,26 @@
 """FastAPI application entry point: middleware, routers, and lifecycle wiring."""
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from garagedeployer.api.exception_handlers import register_exception_handlers
 from garagedeployer.api.routes import builds, databases, deployments, generation, projects, system
+from garagedeployer.api.security import require_api_key
 from garagedeployer.config import get_settings
 from garagedeployer.infrastructure.docker.client import DockerClient
 from garagedeployer.infrastructure.persistence.database import get_engine, init_db
+from garagedeployer.logging_config import configure_logging
 
 logger = logging.getLogger(__name__)
+
+_DOCKER_PING_RETRIES = 3
+_DOCKER_PING_DELAY_SECONDS = 1.0
 
 
 @asynccontextmanager
@@ -28,17 +34,31 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     engine = get_engine(settings.database_url)
     await init_db(engine)
-    try:
-        await DockerClient().ping()
-    except Exception as exc:
-        # Non-fatal: CI/dev/test environments commonly lack a running Docker daemon.
-        # Raising here would break TestClient instantiation for every API test.
-        logger.warning("Docker daemon unreachable at startup: %s", exc)
+    # Bounded retry to ride out a Docker daemon that is still starting up (e.g. on a
+    # freshly booted host). Still non-fatal: CI/dev/test environments commonly lack a
+    # running Docker daemon, and raising here would break TestClient for every API test.
+    last_exc: Exception | None = None
+    for attempt in range(_DOCKER_PING_RETRIES):
+        try:
+            await DockerClient().ping()
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            if attempt < _DOCKER_PING_RETRIES - 1:
+                await asyncio.sleep(_DOCKER_PING_DELAY_SECONDS)
+    if last_exc is not None:
+        logger.warning(
+            "Docker daemon unreachable at startup after %d attempts: %s",
+            _DOCKER_PING_RETRIES,
+            last_exc,
+        )
     yield
 
 
 def create_app() -> FastAPI:
     """Build and configure the FastAPI application."""
+    configure_logging()
     settings = get_settings()
     app = FastAPI(title="GarageDeployer API", version="0.1.0", lifespan=lifespan)
 
@@ -71,11 +91,20 @@ def create_app() -> FastAPI:
         """Liveness check. Always returns 200 with a static payload."""
         return {"status": "ok"}
 
-    app.include_router(projects.router, prefix="/api/v1")
-    app.include_router(generation.router, prefix="/api/v1")
+    # projects/generation/databases have no WebSocket routes, so whole-router
+    # header-based auth is safe. builds/deployments/system apply auth per-route
+    # instead (WS routes need the query-param variant; /system/health stays public).
+    app.include_router(
+        projects.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
+    )
+    app.include_router(
+        generation.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
+    )
     app.include_router(builds.router, prefix="/api/v1")
     app.include_router(deployments.router, prefix="/api/v1")
-    app.include_router(databases.router, prefix="/api/v1")
+    app.include_router(
+        databases.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
+    )
     app.include_router(system.router, prefix="/api/v1")
 
     register_exception_handlers(app)

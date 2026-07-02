@@ -298,3 +298,29 @@ async def test_get_status_raises_deployment_not_found_when_no_containers(tmp_pat
 
     with pytest.raises(DeploymentNotFoundError):
         await orchestrator.get_status(uuid4())
+
+
+async def test_deploy_applies_memory_and_cpu_limits_when_set(tmp_path: Path) -> None:
+    client = _mock_client()
+    orchestrator = DockerContainerOrchestrator(
+        client=client, registry=None, builds_dir=tmp_path, memory_limit="256m", cpu_limit=1.5
+    )
+    project = _make_project(_web_service())
+
+    await orchestrator.deploy(project)
+
+    _, kwargs = client.run_container.await_args
+    assert kwargs["mem_limit"] == "256m"
+    assert kwargs["nano_cpus"] == int(1.5 * 1_000_000_000)
+
+
+async def test_deploy_omits_resource_limits_when_unset(tmp_path: Path) -> None:
+    client = _mock_client()
+    orchestrator = _orchestrator(client, tmp_path)  # no limits
+    project = _make_project(_web_service())
+
+    await orchestrator.deploy(project)
+
+    _, kwargs = client.run_container.await_args
+    assert "mem_limit" not in kwargs
+    assert "nano_cpus" not in kwargs

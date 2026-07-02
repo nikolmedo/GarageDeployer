@@ -169,3 +169,7 @@ class DeploymentOrchestrationError(DomainError):
 
 class GenerationNotFoundError(CodeGenerationError):
     """Raised when a generation id is not found among a project's generations."""
+
+
+class GenerationTimeoutError(CodeGenerationError):
+    """Raised when code generation does not complete within its configured timeout."""

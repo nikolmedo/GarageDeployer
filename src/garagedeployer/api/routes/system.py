@@ -9,28 +9,50 @@ operators. Every other route module in this package depends exclusively on
 application-layer use cases.
 """
 
+import shutil
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
 from garagedeployer.api.dependencies import get_docker_client, get_monitor_project_use_case
+from garagedeployer.api.security import require_api_key
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
+from garagedeployer.config import Settings, get_settings
 from garagedeployer.infrastructure.docker.client import DockerClient
 
 router = APIRouter(tags=["system"])
 
 
 @router.get("/system/health")
-async def system_health() -> dict[str, str]:
-    """Liveness check for the API, namespaced under /api/v1 (distinct from /health)."""
-    return {"status": "ok", "version": "0.1.0"}
+async def system_health(
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    """Liveness check for the API, plus disk-usage observability.
+
+    Deliberately UNAUTHENTICATED (like the top-level /health) so operators and
+    uptime probes can hit it without credentials.
+    """
+    # data_dir may not exist yet on a fresh install (it's created lazily at startup);
+    # fall back to the current working directory, which is on the same filesystem.
+    disk_target = settings.data_dir if settings.data_dir.exists() else Path(".")
+    usage = shutil.disk_usage(disk_target)
+    percent_used = usage.used / usage.total * 100
+    disk = {
+        "total_bytes": usage.total,
+        "used_bytes": usage.used,
+        "percent_used": round(percent_used, 1),
+        "warning": percent_used >= settings.disk_warning_threshold_percent,
+    }
+    return {"status": "ok", "version": "0.1.0", "disk": disk}
 
 
 @router.get("/system/resources/{project_id}")
 async def get_resource_estimate(
     project_id: UUID,
     use_case: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key),
 ) -> dict[str, int]:
     """Return the estimated CPU/memory needs of a project's services."""
     return await use_case.get_resource_estimate(project_id)
@@ -39,6 +61,7 @@ async def get_resource_estimate(
 @router.get("/system/images")
 async def list_images(
     client: DockerClient = Depends(get_docker_client),
+    _: None = Depends(require_api_key),
 ) -> list[dict[str, Any]]:
     """List every Docker image on the host (infra observability, no domain port)."""
     images = await client.list_images()
@@ -48,6 +71,7 @@ async def list_images(
 @router.get("/system/containers")
 async def list_containers(
     client: DockerClient = Depends(get_docker_client),
+    _: None = Depends(require_api_key),
 ) -> list[dict[str, Any]]:
     """List every Docker container on the host (infra observability, no domain port)."""
     containers = await client.list_containers(all=True)

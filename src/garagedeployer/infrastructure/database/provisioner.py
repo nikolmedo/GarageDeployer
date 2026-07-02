@@ -105,12 +105,16 @@ class DockerDatabaseProvisioner(DatabaseProvisioner):
         databases_dir: Path = Path("data/databases"),
         health_check_retries: int = 10,
         health_check_delay_seconds: float = 1.0,
+        memory_limit: str | None = None,
+        cpu_limit: float | None = None,
     ) -> None:
         self._secret_manager = secret_manager
         self._client = client or DockerClient()
         self._databases_dir = databases_dir
         self._health_check_retries = health_check_retries
         self._health_check_delay = health_check_delay_seconds
+        self._memory_limit = memory_limit
+        self._cpu_limit = cpu_limit
 
     async def provision(self, db_type: str, project_id: UUID) -> Service:
         """Provision (or reuse) a database of the given type for a project."""
@@ -213,6 +217,10 @@ class DockerDatabaseProvisioner(DatabaseProvisioner):
         }
         if db_type_enum == DatabaseType.REDIS:
             run_kwargs["command"] = ["redis-server", "--requirepass", password]
+        if self._memory_limit is not None:
+            run_kwargs["mem_limit"] = self._memory_limit
+        if self._cpu_limit is not None:
+            run_kwargs["nano_cpus"] = int(self._cpu_limit * 1_000_000_000)
 
         container = await self._client.run_container(image, name=container_name, **run_kwargs)
 

@@ -1,10 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { DeploymentResponse } from "./api-types";
+import { getApiKey } from "./api-client";
 
 function wsBase(): string {
   const httpBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
   return httpBase.replace(/^http/, "ws") + "/api/v1";
+}
+
+/** Browsers can't set Authorization headers on `new WebSocket(url)`, so the API key
+ * travels as a `?api_key=` query param (matches backend `require_api_key_ws`). */
+function wsAuthQuery(): string {
+  const key = getApiKey();
+  return key ? `?api_key=${encodeURIComponent(key)}` : "";
 }
 
 export interface BuildLogState {
@@ -27,7 +35,9 @@ export function useBuildLogsSocket(projectId: string, buildId: string | null): B
     // Note: this hook assumes callers remount it (e.g. via a `key={buildId}` on the
     // consuming component) when switching to a different build id, so state naturally
     // resets to its initial value rather than needing a synchronous setState here.
-    const ws = new WebSocket(`${wsBase()}/projects/${projectId}/builds/${buildId}/logs`);
+    const ws = new WebSocket(
+      `${wsBase()}/projects/${projectId}/builds/${buildId}/logs${wsAuthQuery()}`,
+    );
 
     ws.onopen = () => setState((s) => ({ ...s, status: "streaming" }));
     ws.onmessage = (ev) => {
@@ -63,7 +73,7 @@ export function useDeploymentStatusSocket(deploymentId: string | null) {
 
   useEffect(() => {
     if (!deploymentId) return;
-    const ws = new WebSocket(`${wsBase()}/deployments/${deploymentId}/status`);
+    const ws = new WebSocket(`${wsBase()}/deployments/${deploymentId}/status${wsAuthQuery()}`);
     ws.onopen = () => setConnState("open");
     ws.onmessage = (ev) => setStatus(JSON.parse(ev.data));
     ws.onclose = () => setConnState("closed");

@@ -88,14 +88,22 @@ class DockerBuildPipeline(BuildPipeline):
         self._builds: dict[UUID, Build] = {}
         self._build_counts: dict[UUID, int] = {}
 
-    async def build(self, project: Project, code: Generation) -> Build:
-        """Build generated code into an image, tag it, push it, and prune old images."""
+    async def build(
+        self, project: Project, code: Generation, timeout_seconds: float | None = None
+    ) -> Build:
+        """Build generated code into an image, tag it, push it, and prune old images.
+
+        Like the rest of this adapter, this never raises for a build failure (only the
+        `NoBuildableServiceError` precondition raises): the returned Build carries the
+        outcome via its status/logs, so `build.id` is ALWAYS available regardless of
+        outcome. A timeout is one such failure -> status FAILED, not an exception.
+        """
         service = _select_target_service(project)  # may raise before any Build exists
 
         build = Build(project_id=project.id, name=f"{project.name}-build")  # status=QUEUED
         self._builds[build.id] = build
 
-        async with self._lock:
+        async def _run_build() -> None:
             build.status = BuildStatus.BUILDING
             build.append_log(f"Build {build.id} started for service '{service.name}'")
             try:
@@ -150,6 +158,24 @@ class DockerBuildPipeline(BuildPipeline):
                 build.status = BuildStatus.FAILED
             except Exception as exc:  # noqa: BLE001 - build() must never raise
                 build.append_log(f"Build failed: {exc}")
+                build.status = BuildStatus.FAILED
+
+        async with self._lock:
+            # BOUNDED-WAIT timeout, NOT true cancellation. On timeout, asyncio cancels
+            # the awaited `asyncio.to_thread(...)` future, but the OS thread running
+            # docker-py's blocking build call may keep running in the background -- an
+            # inherent Python/asyncio-with-threads limitation, not a bug. A future phase
+            # could pursue real cancellation via docker-py streaming APIs or a
+            # subprocess-based build with a killable PID. CancelledError (BaseException
+            # on 3.12) intentionally propagates past _run_build's `except Exception` so
+            # wait_for can turn it into TimeoutError below.
+            try:
+                if timeout_seconds is not None:
+                    await asyncio.wait_for(_run_build(), timeout=timeout_seconds)
+                else:
+                    await _run_build()
+            except TimeoutError:
+                build.append_log(f"Build timed out after {timeout_seconds}s")
                 build.status = BuildStatus.FAILED
 
         return build

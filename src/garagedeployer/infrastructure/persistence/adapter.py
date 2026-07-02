@@ -176,38 +176,46 @@ class SQLAlchemyProjectRepository(ProjectRepository):
         """
         project_id = str(project.id)
         async with self._sessionmaker() as session:
-            result = await session.execute(
-                select(ProjectModel)
-                .options(*_CHILD_LOAD_OPTIONS)
-                .where(ProjectModel.id == project_id)
-            )
-            existing = result.scalar_one_or_none()
-
-            if existing is None:
-                session.add(_project_to_model(project))
-            else:
-                existing.name = project.name
-                existing.status = project.status.value
-                existing.created_at = project.created_at.replace(tzinfo=None)
-
-                existing.services.clear()
-                existing.builds.clear()
-                existing.generations.clear()
-                existing.deployment = None
-                await session.flush()
-
-                existing.services = [_service_to_model(s, project_id) for s in project.services]
-                existing.builds = [_build_to_model(b, project_id) for b in project.builds]
-                existing.generations = [
-                    _generation_to_model(g, project_id) for g in project.generations
-                ]
-                existing.deployment = (
-                    _deployment_to_model(project.current_deployment, project_id)
-                    if project.current_deployment is not None
-                    else None
+            try:
+                result = await session.execute(
+                    select(ProjectModel)
+                    .options(*_CHILD_LOAD_OPTIONS)
+                    .where(ProjectModel.id == project_id)
                 )
+                existing = result.scalar_one_or_none()
 
-            await session.commit()
+                if existing is None:
+                    session.add(_project_to_model(project))
+                else:
+                    existing.name = project.name
+                    existing.status = project.status.value
+                    existing.created_at = project.created_at.replace(tzinfo=None)
+
+                    existing.services.clear()
+                    existing.builds.clear()
+                    existing.generations.clear()
+                    existing.deployment = None
+                    await session.flush()
+
+                    existing.services = [
+                        _service_to_model(s, project_id) for s in project.services
+                    ]
+                    existing.builds = [_build_to_model(b, project_id) for b in project.builds]
+                    existing.generations = [
+                        _generation_to_model(g, project_id) for g in project.generations
+                    ]
+                    existing.deployment = (
+                        _deployment_to_model(project.current_deployment, project_id)
+                        if project.current_deployment is not None
+                        else None
+                    )
+
+                await session.commit()
+            except Exception:
+                # Roll back the partial write so the session/connection is left clean
+                # for reuse; re-raise so the caller still sees the failure.
+                await session.rollback()
+                raise
 
     async def get(self, project_id: UUID) -> Project | None:
         """Retrieve a project by id, or None if not found."""

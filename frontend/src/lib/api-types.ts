@@ -110,4 +110,10 @@ export interface DockerContainer {
 export interface SystemHealth {
   status: string;
   version: string;
+  disk?: {
+    total_bytes: number;
+    used_bytes: number;
+    percent_used: number;
+    warning: boolean;
+  };
 }

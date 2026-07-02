@@ -17,7 +17,11 @@ dependencies = [
     "pydantic-settings>=2.4",
     "httpx>=0.27",
     "cryptography>=43.0",
+    "typer>=0.12",
 ]
+
+[project.scripts]
+garagedeployer = "garagedeployer.cli:app"
 
 [dependency-groups]
 dev = [
@@ -57,7 +61,8 @@ ignore = ["UP042"]
 # default in api/dependencies.py and api/routes/**, which is FastAPI's own idiomatic
 # dependency-injection pattern (calls are cached per-request, not re-evaluated at
 # import time the way B008 warns about) -- not a real bug in this codebase.
-extend-immutable-calls = ["fastapi.Depends"]
+# `typer.Option`/`typer.Argument` are Typer's equivalent idiom in cli.py.
+extend-immutable-calls = ["fastapi.Depends", "typer.Option", "typer.Argument"]
 
 [tool.mypy]
 python_version = "3.12"

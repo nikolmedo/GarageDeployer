@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 
 from garagedeployer.api.dependencies import get_build_image_use_case, get_monitor_project_use_case
 from garagedeployer.api.schemas import BuildRequest, BuildResponse
+from garagedeployer.api.security import require_api_key, require_api_key_ws
 from garagedeployer.application.use_cases.build_image import BuildImage
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
 from garagedeployer.domain.models.build import BuildStatus
@@ -25,6 +26,7 @@ async def create_build(
     project_id: UUID,
     body: BuildRequest,
     use_case: BuildImage = Depends(get_build_image_use_case),
+    _: None = Depends(require_api_key),
 ) -> BuildResponse:
     """Trigger a build of a specific generation for a project."""
     build = await use_case.execute(project_id, body.generation_id)
@@ -36,6 +38,7 @@ async def get_build(
     project_id: UUID,
     build_id: UUID,
     use_case: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key),
 ) -> BuildResponse:
     """Retrieve the current status of a build."""
     build = await use_case.get_build_status(project_id, build_id)
@@ -48,6 +51,7 @@ async def stream_build_logs(
     project_id: UUID,
     build_id: UUID,
     monitor: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key_ws),
 ) -> None:
     """Poll build status and stream new log lines until the build completes.
 

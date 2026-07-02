@@ -19,6 +19,7 @@ from garagedeployer.domain.exceptions import (
     DomainError,
     DuplicateDatabaseTypeError,
     GenerationNotFoundError,
+    GenerationTimeoutError,
     ProjectNotDeployableError,
     ProjectNotFoundError,
 )
@@ -48,6 +49,8 @@ class _UnmappedDomainError(DomainError):
         (DeploymentOrchestrationError("deploy failure"), 503),
         (CodeGenerationError("codegen failure"), 503),
         (BuildPipelineError("build failure"), 503),
+        # --- 504: GenerationTimeoutError overrides CodeGenerationError's 503
+        (GenerationTimeoutError("gen timed out"), 504),
         # --- 500 catch-all: a genuinely unmapped DomainError subclass
         (_UnmappedDomainError("totally unforeseen failure"), 500),
     ],

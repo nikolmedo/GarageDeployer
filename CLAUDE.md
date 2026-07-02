@@ -4,9 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Current State
 
-This repository contains **exactly one file**: `vibedock-master-plan.md`. There is no code, no `pyproject.toml`, no `src/`, no `frontend/` — nothing has been scaffolded yet. This is also not yet a git repository (`git init` has not been run).
+**All 8 phases are complete and committed.** The repo has a full hexagonal backend
+(`src/garagedeployer/` with `domain/`, `application/`, `infrastructure/`, `api/`), a
+Next.js dashboard (`frontend/`), a `garagedeployer` CLI, Docker/compose/nginx deployment
+files, a one-command `install.sh`, and a passing pytest suite. See `README.md` for the
+user-facing overview and the full configuration reference.
 
-Do not assume a codebase exists. Before doing anything else, check what currently exists on disk rather than trusting any directory structure described below or in the plan — those describe the *target* state, built incrementally phase by phase.
+Still trust the disk over any description here or in the plan — check what actually
+exists before making assumptions.
 
 ## What This Project Is
 
@@ -54,6 +59,8 @@ The exhaustive directory tree (every file under each of the above) is documented
 | 7 | Next.js dashboard |
 | 8 | Auth, resource limits, backups, CLI tool, one-command install, docs |
 
+All phases (0–8) are implemented and committed.
+
 ## Build / Test Commands (apply once each phase exists — not runnable today)
 
 These are the gates each phase must satisfy, taken from the plan; they are aspirational until the corresponding phase has been scaffolded:
@@ -74,7 +81,10 @@ deployment status) — it never imports backend Python code.
 - Build gate: `cd frontend && npm run build` (must succeed — includes typecheck + lint)
 - Tests: `cd frontend && npm test` (Vitest + React Testing Library)
 - API base URL: `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8000` in dev; see `.env.local.example`)
-- No auth yet (Phase 8 concern) — every request is unauthenticated, matching the backend's current state.
+- Auth (Phase 8): OFF by default (backend behaves as unauthenticated). When
+  `GARAGEDEPLOYER_API_KEY`/Basic auth is set, the client attaches `Authorization: Bearer`
+  and appends `?api_key=` to WebSocket URLs; `/login` stores the key in `localStorage`.
+  This is a convenience layer, not a real session boundary.
 
 ## Key Technology Decisions (from the plan's rationale table)
 

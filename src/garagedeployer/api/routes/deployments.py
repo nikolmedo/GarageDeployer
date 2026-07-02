@@ -11,6 +11,7 @@ from garagedeployer.api.dependencies import (
     get_stop_deployment_use_case,
 )
 from garagedeployer.api.schemas import DeploymentResponse
+from garagedeployer.api.security import require_api_key, require_api_key_ws
 from garagedeployer.application.use_cases.deploy_project import DeployProject
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
 from garagedeployer.application.use_cases.stop_deployment import StopDeployment
@@ -30,6 +31,7 @@ _TERMINAL_STATUSES = (DeploymentStatus.RUNNING, DeploymentStatus.FAILED, Deploym
 async def deploy_project(
     project_id: UUID,
     use_case: DeployProject = Depends(get_deploy_project_use_case),
+    _: None = Depends(require_api_key),
 ) -> DeploymentResponse:
     """Provision a project's databases and deploy its application tier."""
     deployment = await use_case.execute(project_id)
@@ -40,6 +42,7 @@ async def deploy_project(
 async def stop_deployment(
     deployment_id: UUID,
     use_case: StopDeployment = Depends(get_stop_deployment_use_case),
+    _: None = Depends(require_api_key),
 ) -> DeploymentResponse:
     """Stop a running deployment."""
     deployment = await use_case.execute(deployment_id)
@@ -50,6 +53,7 @@ async def stop_deployment(
 async def get_deployment(
     deployment_id: UUID,
     use_case: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key),
 ) -> DeploymentResponse:
     """Retrieve the current status of a deployment."""
     deployment = await use_case.get_deployment_status(deployment_id)
@@ -61,6 +65,7 @@ async def stream_deployment_status(
     websocket: WebSocket,
     deployment_id: UUID,
     monitor: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key_ws),
 ) -> None:
     """Poll deployment status and stream it until it reaches a terminal state.
 

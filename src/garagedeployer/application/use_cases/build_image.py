@@ -13,10 +13,16 @@ class BuildImage:
     """Builds a project's generated code into a Docker image."""
 
     def __init__(
-        self, project_repository: ProjectRepository, build_pipeline: BuildPipeline
+        self,
+        project_repository: ProjectRepository,
+        build_pipeline: BuildPipeline,
+        timeout_seconds: float | None = None,
     ) -> None:
         self._project_repository = project_repository
         self._build_pipeline = build_pipeline
+        # "Stuck process detection" for builds is this bounded timeout, not a separate
+        # watchdog: build() returns a FAILED Build on timeout, handled below.
+        self._timeout_seconds = timeout_seconds
 
     async def execute(self, project_id: UUID, generation_id: UUID) -> Build:
         """Build a specific generation of a project's code and record the result."""
@@ -32,7 +38,9 @@ class BuildImage:
 
         project.mark_for_deployment()  # validate_deployable() + transition_to(BUILDING)
 
-        build = await self._build_pipeline.build(project, generation)
+        build = await self._build_pipeline.build(
+            project, generation, timeout_seconds=self._timeout_seconds
+        )
         project.builds.append(build)
         if build.status == BuildStatus.FAILED:
             try:

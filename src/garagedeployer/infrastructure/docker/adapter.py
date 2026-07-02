@@ -84,10 +84,14 @@ class DockerContainerOrchestrator(ContainerOrchestrator):
         client: DockerClient | None = None,
         registry: LocalDockerRegistry | None = None,
         builds_dir: Path = Path("data/builds"),
+        memory_limit: str | None = None,
+        cpu_limit: float | None = None,
     ) -> None:
         self._client = client or DockerClient()
         self._registry = registry or LocalDockerRegistry(self._client)
         self._builds_dir = builds_dir
+        self._memory_limit = memory_limit
+        self._cpu_limit = cpu_limit
 
     async def create_network(self, project_id: UUID) -> str:
         """Create (or reuse) an isolated bridge network for a project."""
@@ -135,19 +139,25 @@ class DockerContainerOrchestrator(ContainerOrchestrator):
                 container_name = f"gd-{project.id}-{service.name}"
                 await self._remove_stale_container(container_name)
 
+                run_kwargs: dict[str, Any] = {
+                    "network": network_name,
+                    "ports": {
+                        f"{container_port}/tcp": host_port
+                        for container_port, host_port in service.port_mapping.items()
+                    },
+                    "environment": service.env_vars,
+                    "volumes": service.volumes,
+                    "labels": _labels_for_container(project, deployment, service),
+                    "detach": True,
+                }
+                if self._memory_limit is not None:
+                    run_kwargs["mem_limit"] = self._memory_limit
+                if self._cpu_limit is not None:
+                    run_kwargs["nano_cpus"] = int(self._cpu_limit * 1_000_000_000)
+
                 try:
                     container = await self._client.run_container(
-                        image,
-                        name=container_name,
-                        network=network_name,
-                        ports={
-                            f"{container_port}/tcp": host_port
-                            for container_port, host_port in service.port_mapping.items()
-                        },
-                        environment=service.env_vars,
-                        volumes=service.volumes,
-                        labels=_labels_for_container(project, deployment, service),
-                        detach=True,
+                        image, name=container_name, **run_kwargs
                     )
                 except docker_errors.DockerException as exc:
                     raise ContainerStartError(

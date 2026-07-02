@@ -282,6 +282,43 @@ async def test_build_selects_api_backend_when_no_web_app_present(tmp_path: Path)
     assert any("api" in line for line in build.logs)
 
 
+# --- build() timeout ----------------------------------------------------------------
+
+
+async def test_build_with_generous_timeout_completes_normally(tmp_path: Path) -> None:
+    client = _mock_client()
+    pipeline = _pipeline(client, tmp_path)
+    client.build_image_with_logs.return_value = (_fake_built_image(), ["ok"])
+
+    project = _make_project(_web_service())
+    generation = _generation(project.id, {"package.json": "{}"})
+
+    build = await pipeline.build(project, generation, timeout_seconds=30.0)
+
+    assert build.status == BuildStatus.SUCCESS
+
+
+async def test_build_times_out_returns_failed_build_with_id_preserved(tmp_path: Path) -> None:
+    client = _mock_client()
+    pipeline = _pipeline(client, tmp_path)
+
+    async def _hang(*_args: object, **_kwargs: object) -> tuple[MagicMock, list[str]]:
+        await asyncio.sleep(5)
+        return _fake_built_image(), ["ok"]
+
+    client.build_image_with_logs.side_effect = _hang
+
+    project = _make_project(_web_service())
+    generation = _generation(project.id, {"package.json": "{}"})
+
+    build = await pipeline.build(project, generation, timeout_seconds=0.05)
+
+    # Critically: a Build is RETURNED (never raised), with a valid id preserved.
+    assert build.id is not None
+    assert build.status == BuildStatus.FAILED
+    assert any("timed out" in line.lower() for line in build.logs)
+
+
 # --- get_logs -------------------------------------------------------------------
 
 

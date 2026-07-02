@@ -32,6 +32,7 @@ from garagedeployer.domain.exceptions import (
     DomainError,
     DuplicateDatabaseTypeError,
     GenerationNotFoundError,
+    GenerationTimeoutError,
     InvalidGenerationContextError,
     InvalidStatusTransitionError,
     MissingDockerfileError,
@@ -54,6 +55,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     _register_404(app)
     _register_400(app)
     _register_503(app)
+    _register_504(app)
     _register_500(app)
 
 
@@ -97,6 +99,13 @@ def _register_503(app: FastAPI) -> None:
         DeploymentOrchestrationError,
     ):
         app.add_exception_handler(exc_class, _make_handler(503))
+
+
+def _register_504(app: FastAPI) -> None:
+    # Exact-class-wins MRO resolution: GenerationTimeoutError is a subclass of the
+    # 503-registered CodeGenerationError, but its own explicit registration here
+    # overrides that to 504 (Gateway Timeout) for this subclass only.
+    app.add_exception_handler(GenerationTimeoutError, _make_handler(504))
 
 
 def _register_500(app: FastAPI) -> None:

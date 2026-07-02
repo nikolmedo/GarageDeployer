@@ -255,6 +255,36 @@ async def test_get_connection_string_raises_database_not_found_for_unknown_id(
         await provisioner.get_connection_string(uuid4())
 
 
+async def test_provision_applies_memory_and_cpu_limits_when_set(tmp_path: Path) -> None:
+    client = _mock_client()
+    provisioner = DockerDatabaseProvisioner(
+        _secret_manager(tmp_path),
+        client=client,
+        databases_dir=tmp_path / "databases",
+        health_check_retries=1,
+        health_check_delay_seconds=0.0,
+        memory_limit="256m",
+        cpu_limit=1.5,
+    )
+
+    await provisioner.provision("postgresql", uuid4())
+
+    _, kwargs = client.run_container.await_args
+    assert kwargs["mem_limit"] == "256m"
+    assert kwargs["nano_cpus"] == int(1.5 * 1_000_000_000)
+
+
+async def test_provision_omits_resource_limits_when_unset(tmp_path: Path) -> None:
+    client = _mock_client()
+    provisioner = _provisioner(client, tmp_path)  # no limits
+
+    await provisioner.provision("postgresql", uuid4())
+
+    _, kwargs = client.run_container.await_args
+    assert "mem_limit" not in kwargs
+    assert "nano_cpus" not in kwargs
+
+
 async def test_get_connection_string_returns_sqlite_url_from_file_path(tmp_path: Path) -> None:
     client = _mock_client()
     databases_dir = tmp_path / "databases"

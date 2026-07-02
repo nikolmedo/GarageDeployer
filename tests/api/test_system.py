@@ -18,7 +18,21 @@ def test_system_health_returns_200(client) -> None:
     response = client.get("/api/v1/system/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "version": "0.1.0"}
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["version"] == "0.1.0"
+
+
+def test_system_health_includes_disk_block(client) -> None:
+    response = client.get("/api/v1/system/health")
+
+    assert response.status_code == 200
+    disk = response.json()["disk"]
+    assert set(disk.keys()) == {"total_bytes", "used_bytes", "percent_used", "warning"}
+    assert isinstance(disk["total_bytes"], int)
+    assert isinstance(disk["used_bytes"], int)
+    assert isinstance(disk["percent_used"], (int, float))
+    assert isinstance(disk["warning"], bool)
 
 
 def test_system_resources_returns_200(client) -> None:

@@ -91,7 +91,11 @@ def get_container_orchestrator(
     settings: Settings = Depends(get_settings),
 ) -> ContainerOrchestrator:
     return DockerContainerOrchestrator(
-        get_docker_client(), get_registry(settings), settings.builds_dir
+        get_docker_client(),
+        get_registry(settings),
+        settings.builds_dir,
+        memory_limit=settings.container_memory_limit,
+        cpu_limit=settings.container_cpu_limit,
     )
 
 
@@ -116,6 +120,8 @@ def get_db_provisioner(
         settings.databases_dir,
         settings.db_health_check_retries,
         settings.db_health_check_timeout_seconds,
+        memory_limit=settings.container_memory_limit,
+        cpu_limit=settings.container_cpu_limit,
     )
 
 
@@ -178,15 +184,17 @@ def get_delete_project_use_case(
 def get_generate_code_use_case(
     repo: ProjectRepository = Depends(get_project_repository),
     generator: CodeGenerator = Depends(get_code_generator),
+    settings: Settings = Depends(get_settings),
 ) -> GenerateCode:
-    return GenerateCode(repo, generator)
+    return GenerateCode(repo, generator, timeout_seconds=settings.generation_timeout_seconds)
 
 
 def get_build_image_use_case(
     repo: ProjectRepository = Depends(get_project_repository),
     pipeline: BuildPipeline = Depends(get_build_pipeline),
+    settings: Settings = Depends(get_settings),
 ) -> BuildImage:
-    return BuildImage(repo, pipeline)
+    return BuildImage(repo, pipeline, timeout_seconds=settings.build_timeout_seconds)
 
 
 def get_add_database_use_case(

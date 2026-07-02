@@ -40,6 +40,24 @@ class Settings(BaseSettings):
     db_health_check_retries: int = 10
     cors_allowed_origins: list[str] = ["*"]
 
+    # --- Phase 8: auth (Part A) ---------------------------------------------------
+    # Auth is OFF by default: with all three unset, every protected route behaves
+    # exactly as it did pre-Phase-8 (a true no-op). Set api_key (Bearer) and/or
+    # basic_auth_username+basic_auth_password to enable.
+    api_key: str | None = None
+    basic_auth_username: str | None = None
+    basic_auth_password: str | None = None
+
+    # --- Phase 8: resource limits & timeouts (Part B) -----------------------------
+    container_memory_limit: str = "512m"
+    container_cpu_limit: float = 1.0
+    disk_warning_threshold_percent: float = 90.0
+    build_timeout_seconds: float = 600.0
+    generation_timeout_seconds: float = 300.0
+
+    # --- Phase 8: backups (Part D) ------------------------------------------------
+    backups_dir: Path = Path("data/backups")
+
 
 @lru_cache
 def get_settings() -> Settings:

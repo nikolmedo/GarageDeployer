@@ -22,10 +22,27 @@ import type {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const V1 = `${API_BASE}/api/v1`;
 
+const API_KEY_STORAGE_KEY = "gd_api_key";
+
+/** Read the stored API key (empty string if unset or running server-side). */
+export function getApiKey(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(API_KEY_STORAGE_KEY) ?? "";
+}
+
+/** Persist the API key so subsequent requests attach it as a Bearer token. */
+export function setApiKey(key: string): void {
+  if (typeof window === "undefined") return;
+  if (key) window.localStorage.setItem(API_KEY_STORAGE_KEY, key);
+  else window.localStorage.removeItem(API_KEY_STORAGE_KEY);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const key = getApiKey();
+  const authHeader: Record<string, string> = key ? { Authorization: `Bearer ${key}` } : {};
   const res = await fetch(`${V1}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    headers: { "Content-Type": "application/json", ...authHeader, ...init?.headers },
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
