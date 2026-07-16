@@ -3,8 +3,10 @@
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
+from garagedeployer import __version__
 from garagedeployer.api.dependencies import get_docker_client, get_monitor_project_use_case
 from garagedeployer.api.main import app
+from garagedeployer.infrastructure.updates.checker import UpdateCheckError, UpdateCheckResult
 
 
 def test_root_health_returns_200(client) -> None:
@@ -20,7 +22,7 @@ def test_system_health_returns_200(client) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["version"] == "0.1.0"
+    assert body["version"] == __version__
 
 
 def test_system_health_includes_disk_block(client) -> None:
@@ -45,6 +47,42 @@ def test_system_resources_returns_200(client) -> None:
 
     assert response.status_code == 200
     assert response.json() == {"cpu_millicores": 500, "memory_mb": 512}
+
+
+def test_system_update_returns_check_result(client, monkeypatch) -> None:
+    async def fake_check(self) -> UpdateCheckResult:
+        return UpdateCheckResult(
+            current_version=__version__,
+            latest_version="99.0.0",
+            update_available=True,
+            release_url="https://github.com/owner/repo/releases/tag/v99.0.0",
+            release_notes="Changelog",
+        )
+
+    monkeypatch.setattr(
+        "garagedeployer.infrastructure.updates.checker.UpdateChecker.check", fake_check
+    )
+
+    response = client.get("/api/v1/system/update")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["update_available"] is True
+    assert body["latest_version"] == "99.0.0"
+    assert body["current_version"] == __version__
+
+
+def test_system_update_maps_check_error_to_502(client, monkeypatch) -> None:
+    async def failing_check(self) -> UpdateCheckResult:
+        raise UpdateCheckError("could not reach GitHub releases API")
+
+    monkeypatch.setattr(
+        "garagedeployer.infrastructure.updates.checker.UpdateChecker.check", failing_check
+    )
+
+    response = client.get("/api/v1/system/update")
+
+    assert response.status_code == 502
 
 
 def test_system_images_returns_200(client) -> None:

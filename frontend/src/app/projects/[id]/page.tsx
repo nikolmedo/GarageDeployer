@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useParams } from "next/navigation";
-import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
@@ -20,16 +20,16 @@ import { EmptyState } from "@/components/EmptyState";
 import {
   getProject,
   deployProject,
-  getGeneration,
-  getBuildStatus,
+  listGenerations,
+  listBuilds,
+  listDeployments,
   triggerBuild,
-  getDeploymentStatus,
   stopDeployment,
   provisionDatabase,
+  deprovisionDatabase,
   getConnectionString,
 } from "@/lib/api-client";
 import { queryKeys } from "@/lib/query-keys";
-import { getActivity, recordBuild, recordDeployment } from "@/lib/activity-store";
 import { useDeploymentStatusSocket } from "@/lib/websocket";
 import { toast } from "@/lib/toast";
 import type { DatabaseType } from "@/lib/api-types";
@@ -78,7 +78,6 @@ export default function ProjectDetailPage() {
   }
 
   const project = projectQuery.data!;
-  const activity = getActivity(projectId);
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-6">
@@ -104,19 +103,19 @@ export default function ProjectDetailPage() {
           <OverviewTab projectId={projectId} createdAt={project.created_at} services={project.services} />
         </TabsContent>
         <TabsContent value="code">
-          <CodeTab projectId={projectId} generationIds={activity.generationIds} />
+          <CodeTab projectId={projectId} />
         </TabsContent>
         <TabsContent value="builds">
-          <BuildsTab projectId={projectId} buildIds={activity.buildIds} generationIds={activity.generationIds} />
+          <BuildsTab projectId={projectId} />
         </TabsContent>
         <TabsContent value="deployments">
-          <DeploymentsTab deploymentIds={activity.deploymentIds} />
+          <DeploymentsTab projectId={projectId} />
         </TabsContent>
         <TabsContent value="databases">
           <DatabasesTab projectId={projectId} services={project.services} />
         </TabsContent>
         <TabsContent value="logs">
-          <LogsTab projectId={projectId} buildIds={activity.buildIds} deploymentIds={activity.deploymentIds} />
+          <LogsTab projectId={projectId} />
         </TabsContent>
       </Tabs>
     </main>
@@ -135,9 +134,9 @@ function OverviewTab({
   const queryClient = useQueryClient();
   const deployMutation = useMutation({
     mutationFn: () => deployProject(projectId),
-    onSuccess: (deployment) => {
-      recordDeployment(projectId, deployment.id);
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.deployments(projectId) });
       toast.success("Deployment started.");
     },
     onError: (error: Error) => toast.error(`Deploy failed: ${error.message}`),
@@ -164,69 +163,63 @@ function OverviewTab({
   );
 }
 
-function CodeTab({ projectId, generationIds }: { projectId: string; generationIds: string[] }) {
-  const generationQueries = useQueries({
-    queries: generationIds.map((genId) => ({
-      queryKey: queryKeys.generation(projectId, genId),
-      queryFn: () => getGeneration(projectId, genId),
-    })),
+function CodeTab({ projectId }: { projectId: string }) {
+  const generationsQuery = useQuery({
+    queryKey: queryKeys.generations(projectId),
+    queryFn: () => listGenerations(projectId),
   });
 
-  if (generationIds.length === 0) {
+  if (generationsQuery.isLoading) {
+    return (
+      <div className="pt-4">
+        <LoadingSkeleton variant="row" count={2} />
+      </div>
+    );
+  }
+
+  const generations = generationsQuery.data ?? [];
+  if (generations.length === 0) {
     return (
       <div className="pt-4">
         <EmptyState
-          title="No generations tracked"
-          description="Showing activity from this browser. Full history requires a backend list endpoint (not yet implemented)."
+          title="No generations yet"
+          description="Generate code for this project from the New App page or the API."
         />
       </div>
     );
   }
 
-  const loaded = generationQueries.filter((q) => q.data).map((q) => q.data!);
-  const mostRecent = loaded[loaded.length - 1];
+  const mostRecent = generations[generations.length - 1];
 
   return (
     <div className="flex flex-col gap-4 pt-4">
-      <p className="text-xs text-muted-foreground">
-        Showing activity from this browser. Full history requires a backend list endpoint (not yet implemented).
-      </p>
-      {generationQueries.some((q) => q.isLoading) && <LoadingSkeleton variant="row" count={2} />}
-      {mostRecent && (
-        <>
-          <CodeViewer files={mostRecent.files} />
-          <IterationPanel projectId={projectId} generationId={mostRecent.id} />
-        </>
-      )}
+      <CodeViewer files={mostRecent.files} />
+      <IterationPanel projectId={projectId} generationId={mostRecent.id} />
     </div>
   );
 }
 
-function BuildsTab({
-  projectId,
-  buildIds,
-  generationIds,
-}: {
-  projectId: string;
-  buildIds: string[];
-  generationIds: string[];
-}) {
+function BuildsTab({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [selectedGeneration, setSelectedGeneration] = useState<string | undefined>(generationIds[0]);
+  const [selectedGeneration, setSelectedGeneration] = useState<string | undefined>(undefined);
 
-  const buildQueries = useQueries({
-    queries: buildIds.map((buildId) => ({
-      queryKey: queryKeys.build(projectId, buildId),
-      queryFn: () => getBuildStatus(projectId, buildId),
-    })),
+  const generationsQuery = useQuery({
+    queryKey: queryKeys.generations(projectId),
+    queryFn: () => listGenerations(projectId),
   });
+  const buildsQuery = useQuery({
+    queryKey: queryKeys.builds(projectId),
+    queryFn: () => listBuilds(projectId),
+  });
+
+  const generations = generationsQuery.data ?? [];
+  const builds = buildsQuery.data ?? [];
 
   const triggerMutation = useMutation({
     mutationFn: (generationId: string) => triggerBuild(projectId, { generation_id: generationId }),
-    onSuccess: (build) => {
-      recordBuild(projectId, build.id);
-      queryClient.invalidateQueries({ queryKey: queryKeys.build(projectId, build.id) });
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.builds(projectId) });
       toast.success("Build triggered.");
     },
     onError: (error: Error) => toast.error(`Build failed: ${error.message}`),
@@ -234,7 +227,7 @@ function BuildsTab({
 
   return (
     <div className="flex flex-col gap-4 pt-4">
-      {generationIds.length > 0 && (
+      {generations.length > 0 && (
         <div className="flex items-end gap-2">
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium">Generation</span>
@@ -243,9 +236,9 @@ function BuildsTab({
                 <SelectValue placeholder="Select a generation" />
               </SelectTrigger>
               <SelectContent>
-                {generationIds.map((genId) => (
-                  <SelectItem key={genId} value={genId}>
-                    {genId}
+                {generations.map((generation) => (
+                  <SelectItem key={generation.id} value={generation.id}>
+                    {generation.name || generation.id}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -261,101 +254,87 @@ function BuildsTab({
         </div>
       )}
 
-      {buildIds.length === 0 ? (
-        <EmptyState
-          title="No builds tracked"
-          description="Showing activity from this browser. Full history requires a backend list endpoint (not yet implemented)."
-        />
+      {buildsQuery.isLoading ? (
+        <LoadingSkeleton variant="row" count={2} />
+      ) : builds.length === 0 ? (
+        <EmptyState title="No builds yet" description="Trigger a build from a completed generation." />
       ) : (
         <div className="flex flex-col gap-2">
-          {buildIds.map((buildId, i) => {
-            const query = buildQueries[i];
-            return (
-              <div key={buildId} className="rounded-lg border border-border p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">{buildId}</span>
-                  {query.data && <StatusBadge status={query.data.status} />}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setExpanded(expanded === buildId ? null : buildId)}
-                  >
-                    {expanded === buildId ? "Hide logs" : "View logs"}
-                  </Button>
-                </div>
-                {expanded === buildId && (
-                  <div className="mt-3">
-                    <BuildLog projectId={projectId} buildId={buildId} />
-                  </div>
-                )}
+          {builds.map((build) => (
+            <div key={build.id} className="rounded-lg border border-border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs text-muted-foreground">{build.id}</span>
+                <StatusBadge status={build.status} />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setExpanded(expanded === build.id ? null : build.id)}
+                >
+                  {expanded === build.id ? "Hide logs" : "View logs"}
+                </Button>
               </div>
-            );
-          })}
+              {expanded === build.id && (
+                <div className="mt-3">
+                  <BuildLog projectId={projectId} buildId={build.id} />
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-function DeploymentsTab({ deploymentIds }: { deploymentIds: string[] }) {
+function DeploymentsTab({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
-  const mostRecentId = deploymentIds[deploymentIds.length - 1] ?? null;
 
-  const deploymentQueries = useQueries({
-    queries: deploymentIds.map((deploymentId) => ({
-      queryKey: queryKeys.deployment(deploymentId),
-      queryFn: () => getDeploymentStatus(deploymentId),
-    })),
+  const deploymentsQuery = useQuery({
+    queryKey: queryKeys.deployments(projectId),
+    queryFn: () => listDeployments(projectId),
   });
 
-  const { status: liveStatus } = useDeploymentStatusSocket(mostRecentId);
+  const deployments = deploymentsQuery.data ?? [];
+  // The backend persists at most one deployment per project (the current one).
+  const current = deployments[deployments.length - 1] ?? null;
+
+  const { status: liveStatus } = useDeploymentStatusSocket(current?.id ?? null);
 
   const stopMutation = useMutation({
     mutationFn: (deploymentId: string) => stopDeployment(deploymentId),
     onSuccess: (deployment) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.deployment(deployment.id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.deployments(projectId) });
       toast.success("Deployment stopped.");
     },
     onError: (error: Error) => toast.error(`Stop failed: ${error.message}`),
   });
 
-  if (deploymentIds.length === 0) {
+  if (deploymentsQuery.isLoading) {
     return (
       <div className="pt-4">
-        <EmptyState
-          title="No deployments tracked"
-          description="Showing activity from this browser. Full history requires a backend list endpoint (not yet implemented)."
-        />
+        <LoadingSkeleton variant="card" count={1} />
       </div>
     );
   }
 
+  if (!current) {
+    return (
+      <div className="pt-4">
+        <EmptyState title="No deployment yet" description="Deploy the project from the Overview tab." />
+      </div>
+    );
+  }
+
+  const deployment = liveStatus ?? current;
+
   return (
     <div className="flex flex-col gap-4 pt-4">
-      <p className="text-xs text-muted-foreground">
-        Showing activity from this browser. Full history requires a backend list endpoint (not yet implemented).
-      </p>
-      {mostRecentId && liveStatus && (
-        <div>
-          <h3 className="mb-2 text-sm font-medium">Live status (most recent)</h3>
-          <DeploymentCard deployment={liveStatus} onStop={() => stopMutation.mutate(liveStatus.id)} />
-        </div>
-      )}
-      {deploymentIds
-        .filter((id) => id !== mostRecentId || !liveStatus)
-        .map((deploymentId) => {
-          const idx = deploymentIds.indexOf(deploymentId);
-          const query = deploymentQueries[idx];
-          if (!query.data) return null;
-          return (
-            <DeploymentCard
-              key={deploymentId}
-              deployment={query.data}
-              onStop={() => stopMutation.mutate(deploymentId)}
-            />
-          );
-        })}
+      <div>
+        <h3 className="mb-2 text-sm font-medium">Current deployment</h3>
+        <DeploymentCard deployment={deployment} onStop={() => stopMutation.mutate(deployment.id)} />
+      </div>
     </div>
   );
 }
@@ -378,6 +357,15 @@ function DatabasesTab({
       toast.success("Database provisioned.");
     },
     onError: (error: Error) => toast.error(`Provisioning failed: ${error.message}`),
+  });
+
+  const deprovisionMutation = useMutation({
+    mutationFn: (dbId: string) => deprovisionDatabase(dbId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
+      toast.success("Database removed.");
+    },
+    onError: (error: Error) => toast.error(`Removal failed: ${error.message}`),
   });
 
   async function reveal(serviceId: string) {
@@ -434,9 +422,20 @@ function DatabasesTab({
             <div key={service.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium">{service.name}</span>
-                <Button type="button" variant="outline" size="sm" onClick={() => reveal(service.id)}>
-                  Reveal connection string
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => reveal(service.id)}>
+                    Reveal connection string
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={deprovisionMutation.isPending}
+                    onClick={() => deprovisionMutation.mutate(service.id)}
+                  >
+                    Remove
+                  </Button>
+                </div>
               </div>
               {revealed[service.id] && (
                 <div className="flex items-center gap-2">
@@ -454,25 +453,30 @@ function DatabasesTab({
   );
 }
 
-function LogsTab({
-  projectId,
-  buildIds,
-  deploymentIds,
-}: {
-  projectId: string;
-  buildIds: string[];
-  deploymentIds: string[];
-}) {
-  const mostRecentBuildId = buildIds[buildIds.length - 1] ?? null;
-  const mostRecentDeploymentId = deploymentIds[deploymentIds.length - 1] ?? null;
-
-  const deploymentQuery = useQuery({
-    queryKey: queryKeys.deployment(mostRecentDeploymentId ?? ""),
-    queryFn: () => getDeploymentStatus(mostRecentDeploymentId!),
-    enabled: !!mostRecentDeploymentId,
+function LogsTab({ projectId }: { projectId: string }) {
+  const buildsQuery = useQuery({
+    queryKey: queryKeys.builds(projectId),
+    queryFn: () => listBuilds(projectId),
+  });
+  const deploymentsQuery = useQuery({
+    queryKey: queryKeys.deployments(projectId),
+    queryFn: () => listDeployments(projectId),
   });
 
-  if (!mostRecentBuildId && !mostRecentDeploymentId) {
+  const builds = buildsQuery.data ?? [];
+  const deployments = deploymentsQuery.data ?? [];
+  const mostRecentBuild = builds[builds.length - 1] ?? null;
+  const currentDeployment = deployments[deployments.length - 1] ?? null;
+
+  if (buildsQuery.isLoading || deploymentsQuery.isLoading) {
+    return (
+      <div className="pt-4">
+        <LoadingSkeleton variant="row" count={2} />
+      </div>
+    );
+  }
+
+  if (!mostRecentBuild && !currentDeployment) {
     return (
       <div className="pt-4">
         <EmptyState title="No logs yet" description="Trigger a build or deployment to see logs here." />
@@ -482,16 +486,16 @@ function LogsTab({
 
   return (
     <div className="flex flex-col gap-6 pt-4">
-      {mostRecentBuildId && (
+      {mostRecentBuild && (
         <div>
           <h3 className="mb-2 text-sm font-medium">Most recent build logs</h3>
-          <BuildLog key={mostRecentBuildId} projectId={projectId} buildId={mostRecentBuildId} />
+          <BuildLog key={mostRecentBuild.id} projectId={projectId} buildId={mostRecentBuild.id} />
         </div>
       )}
-      {mostRecentDeploymentId && deploymentQuery.data && (
+      {currentDeployment && (
         <div>
-          <h3 className="mb-2 text-sm font-medium">Most recent deployment containers</h3>
-          <ContainerLog containerRefs={deploymentQuery.data.container_refs} />
+          <h3 className="mb-2 text-sm font-medium">Current deployment containers</h3>
+          <ContainerLog containerRefs={currentDeployment.container_refs} />
         </div>
       )}
     </div>

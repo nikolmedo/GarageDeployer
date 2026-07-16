@@ -33,6 +33,17 @@ async def create_build(
     return BuildResponse.from_domain(build)
 
 
+@router.get("/projects/{project_id}/builds", response_model=list[BuildResponse])
+async def list_builds(
+    project_id: UUID,
+    use_case: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key),
+) -> list[BuildResponse]:
+    """List every build belonging to a project."""
+    builds = await use_case.list_builds(project_id)
+    return [BuildResponse.from_domain(b) for b in builds]
+
+
 @router.get("/projects/{project_id}/builds/{build_id}", response_model=BuildResponse)
 async def get_build(
     project_id: UUID,

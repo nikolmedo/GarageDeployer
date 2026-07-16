@@ -324,3 +324,53 @@ async def test_deploy_omits_resource_limits_when_unset(tmp_path: Path) -> None:
     _, kwargs = client.run_container.await_args
     assert "mem_limit" not in kwargs
     assert "nano_cpus" not in kwargs
+
+
+# --- teardown_project ----------------------------------------------------------------
+
+
+async def test_teardown_project_removes_labeled_containers_then_networks(
+    tmp_path: Path,
+) -> None:
+    client = _mock_client()
+    container_a, container_b = MagicMock(), MagicMock()
+    network = MagicMock()
+    client.list_containers.return_value = [container_a, container_b]
+    client.list_networks.return_value = [network]
+    orchestrator = _orchestrator(client, tmp_path)
+    project_id = uuid4()
+
+    await orchestrator.teardown_project(project_id)
+
+    client.list_containers.assert_awaited_once_with(
+        filters={"label": f"garagedeployer.project_id={project_id}"}, all=True
+    )
+    client.remove_container.assert_any_await(container_a, force=True)
+    client.remove_container.assert_any_await(container_b, force=True)
+    client.list_networks.assert_awaited_once_with(
+        filters={"label": f"garagedeployer.project_id={project_id}"}
+    )
+    client.remove_network.assert_awaited_once_with(network)
+
+
+async def test_teardown_project_is_a_noop_when_nothing_matches(tmp_path: Path) -> None:
+    client = _mock_client()  # list_containers/list_networks already return []
+    orchestrator = _orchestrator(client, tmp_path)
+
+    await orchestrator.teardown_project(uuid4())
+
+    client.remove_container.assert_not_called()
+    client.remove_network.assert_not_called()
+
+
+async def test_teardown_project_swallows_not_found_on_already_removed_resources(
+    tmp_path: Path,
+) -> None:
+    client = _mock_client()
+    client.list_containers.return_value = [MagicMock()]
+    client.list_networks.return_value = [MagicMock()]
+    client.remove_container.side_effect = docker_errors.NotFound("gone")
+    client.remove_network.side_effect = docker_errors.NotFound("gone")
+    orchestrator = _orchestrator(client, tmp_path)
+
+    await orchestrator.teardown_project(uuid4())  # must not raise

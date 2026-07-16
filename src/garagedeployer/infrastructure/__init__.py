@@ -1,1 +1,1 @@
-"""Infrastructure layer: adapters implementing domain ports (Docker, Terraform, LLM, DB)."""
+"""Infrastructure layer: adapters implementing domain ports (Docker, LLM, DB)."""

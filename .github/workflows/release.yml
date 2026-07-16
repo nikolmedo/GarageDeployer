@@ -1,0 +1,65 @@
+# Cuts a GitHub release whenever a version bump lands on main.
+#
+# Flow: merge to main -> read [project] version from pyproject.toml -> if the
+# tag v{version} does not exist yet, run the test suite and publish a release
+# (tag + auto-generated notes). Merges that do not bump the version are a
+# no-op, so this is safe to run on every push to main.
+#
+# The `garagedeployer update-check` CLI command and the /api/v1/system/update
+# endpoint poll the releases this workflow publishes.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history so the tag-existence check sees all tags
+
+      - name: Read version from pyproject.toml
+        id: version
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether tag already exists
+        id: tag
+        run: |
+          if git rev-parse -q --verify "refs/tags/v${{ steps.version.outputs.version }}" >/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag v${{ steps.version.outputs.version }} already exists -- nothing to release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install uv
+        if: steps.tag.outputs.exists == 'false'
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run backend test suite
+        if: steps.tag.outputs.exists == 'false'
+        run: |
+          uv sync
+          uv run pytest tests/ -v
+
+      - name: Create release
+        if: steps.tag.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.version.outputs.version }}" \
+            --target "$GITHUB_SHA" \
+            --title "v${{ steps.version.outputs.version }}" \
+            --generate-notes

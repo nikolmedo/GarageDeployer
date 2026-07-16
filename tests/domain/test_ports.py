@@ -28,14 +28,14 @@ def test_code_generator_is_an_abstract_port() -> None:
 def test_database_provisioner_is_an_abstract_port() -> None:
     assert issubclass(DatabaseProvisioner, ABC)
     assert DatabaseProvisioner.__abstractmethods__ == frozenset(
-        {"provision", "get_connection_string"}
+        {"provision", "get_connection_string", "deprovision"}
     )
 
 
 def test_container_orchestrator_is_an_abstract_port() -> None:
     assert issubclass(ContainerOrchestrator, ABC)
     assert ContainerOrchestrator.__abstractmethods__ == frozenset(
-        {"deploy", "stop", "get_status", "create_network"}
+        {"deploy", "stop", "get_status", "create_network", "teardown_project"}
     )
 
 

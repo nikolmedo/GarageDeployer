@@ -34,6 +34,16 @@ async def create_generation(
     return GenerationResponse.from_domain(generation)
 
 
+@router.get("/projects/{project_id}/generations", response_model=list[GenerationResponse])
+async def list_generations(
+    project_id: UUID,
+    use_case: MonitorProject = Depends(get_monitor_project_use_case),
+) -> list[GenerationResponse]:
+    """List every generation belonging to a project."""
+    generations = await use_case.list_generations(project_id)
+    return [GenerationResponse.from_domain(g) for g in generations]
+
+
 @router.get(
     "/projects/{project_id}/generations/{generation_id}",
     response_model=GenerationResponse,

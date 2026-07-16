@@ -2,11 +2,12 @@
 
 DOCUMENTED EXCEPTION to the "routes depend only on use cases" rule: the
 images/containers endpoints below inject `DockerClient` directly via
-`Depends(get_docker_client)` instead of going through a use case. There is no
-domain port for "list all Docker images/containers on the host" -- it isn't a
-domain concept (no use case needs it), it's pure infrastructure observability for
-operators. Every other route module in this package depends exclusively on
-application-layer use cases.
+`Depends(get_docker_client)` instead of going through a use case, and the
+update endpoint constructs `UpdateChecker` directly. There is no domain port
+for "list all Docker images/containers on the host" or "is a newer release
+published on GitHub" -- neither is a domain concept (no use case needs them),
+they are pure infrastructure observability for operators. Every other route
+module in this package depends exclusively on application-layer use cases.
 """
 
 import shutil
@@ -14,13 +15,15 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from garagedeployer import __version__
 from garagedeployer.api.dependencies import get_docker_client, get_monitor_project_use_case
 from garagedeployer.api.security import require_api_key
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
 from garagedeployer.config import Settings, get_settings
 from garagedeployer.infrastructure.docker.client import DockerClient
+from garagedeployer.infrastructure.updates.checker import UpdateChecker, UpdateCheckError
 
 router = APIRouter(tags=["system"])
 
@@ -45,7 +48,31 @@ async def system_health(
         "percent_used": round(percent_used, 1),
         "warning": percent_used >= settings.disk_warning_threshold_percent,
     }
-    return {"status": "ok", "version": "0.1.0", "disk": disk}
+    return {"status": "ok", "version": __version__, "disk": disk}
+
+
+@router.get("/system/update")
+async def check_for_update(
+    settings: Settings = Depends(get_settings),
+    _: None = Depends(require_api_key),
+) -> dict[str, Any]:
+    """Compare the running version against the latest GitHub release."""
+    checker = UpdateChecker(
+        repo=settings.github_repo,
+        current_version=__version__,
+        timeout_seconds=settings.update_check_timeout_seconds,
+    )
+    try:
+        result = await checker.check()
+    except UpdateCheckError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "current_version": result.current_version,
+        "latest_version": result.latest_version,
+        "update_available": result.update_available,
+        "release_url": result.release_url,
+        "release_notes": result.release_notes,
+    }
 
 
 @router.get("/system/resources/{project_id}")

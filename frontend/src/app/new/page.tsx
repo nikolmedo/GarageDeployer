@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { PromptInput } from "@/components/PromptInput";
 import { GenerationProgress } from "@/components/GenerationProgress";
 import { createProject, triggerGeneration } from "@/lib/api-client";
-import { recordGeneration } from "@/lib/activity-store";
 import { toast } from "@/lib/toast";
 
 export default function NewAppPage() {
@@ -28,8 +27,7 @@ export default function NewAppPage() {
     try {
       const project = await createProject({ name, services: [{ name: "app", type: "web_app" }] });
       const fullPrompt = description ? `${description}\n\n${prompt}` : prompt;
-      const generation = await triggerGeneration(project.id, { prompt: fullPrompt, app_type: "web_app" });
-      recordGeneration(project.id, generation.id);
+      await triggerGeneration(project.id, { prompt: fullPrompt, app_type: "web_app" });
       toast.success("Project created and code generated.");
       router.push(`/projects/${project.id}`);
     } catch (error) {

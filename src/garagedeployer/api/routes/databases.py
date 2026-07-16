@@ -2,9 +2,13 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 
-from garagedeployer.api.dependencies import get_add_database_use_case, get_monitor_project_use_case
+from garagedeployer.api.dependencies import (
+    get_add_database_use_case,
+    get_monitor_project_use_case,
+    get_remove_database_use_case,
+)
 from garagedeployer.api.schemas import (
     ConnectionStringResponse,
     ProvisionDatabaseRequest,
@@ -12,6 +16,7 @@ from garagedeployer.api.schemas import (
 )
 from garagedeployer.application.use_cases.add_database import AddDatabase
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
+from garagedeployer.application.use_cases.remove_database import RemoveDatabase
 
 router = APIRouter(tags=["databases"])
 
@@ -44,15 +49,10 @@ async def get_connection_string(
     return ConnectionStringResponse(connection_string=connection_string)
 
 
-@router.delete("/databases/{db_id}")
-async def deprovision_database(db_id: UUID) -> None:
-    """Deprovisioning is not supported.
-
-    Known gap: `DatabaseProvisioner` has no deprovision method (see Phase 5), so
-    this endpoint always returns 501.
-    """
-    raise HTTPException(
-        status_code=501,
-        detail="Database deprovisioning is not supported: the DatabaseProvisioner "
-        "port has no deprovision method (see Phase 5).",
-    )
+@router.delete("/databases/{db_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def deprovision_database(
+    db_id: UUID,
+    use_case: RemoveDatabase = Depends(get_remove_database_use_case),
+) -> None:
+    """Tear down a provisioned database (container, secret, data) and detach it."""
+    await use_case.execute(db_id)

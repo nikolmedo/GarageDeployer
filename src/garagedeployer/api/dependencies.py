@@ -24,6 +24,7 @@ from garagedeployer.application.use_cases.generate_code import GenerateCode
 from garagedeployer.application.use_cases.get_project import GetProject
 from garagedeployer.application.use_cases.list_projects import ListProjects
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
+from garagedeployer.application.use_cases.remove_database import RemoveDatabase
 from garagedeployer.application.use_cases.stop_deployment import StopDeployment
 from garagedeployer.config import Settings, get_settings
 from garagedeployer.domain.ports.build_pipeline import BuildPipeline
@@ -177,8 +178,10 @@ def get_list_projects_use_case(
 
 def get_delete_project_use_case(
     repo: ProjectRepository = Depends(get_project_repository),
+    orchestrator: ContainerOrchestrator = Depends(get_container_orchestrator),
+    provisioner: DatabaseProvisioner = Depends(get_db_provisioner),
 ) -> DeleteProject:
-    return DeleteProject(repo)
+    return DeleteProject(repo, orchestrator, provisioner)
 
 
 def get_generate_code_use_case(
@@ -202,6 +205,13 @@ def get_add_database_use_case(
     provisioner: DatabaseProvisioner = Depends(get_db_provisioner),
 ) -> AddDatabase:
     return AddDatabase(repo, provisioner)
+
+
+def get_remove_database_use_case(
+    repo: ProjectRepository = Depends(get_project_repository),
+    provisioner: DatabaseProvisioner = Depends(get_db_provisioner),
+) -> RemoveDatabase:
+    return RemoveDatabase(repo, provisioner)
 
 
 def get_deploy_project_use_case(

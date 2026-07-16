@@ -63,6 +63,8 @@ export const triggerGeneration = (projectId: string, body: GenerateRequest) =>
     method: "POST",
     body: JSON.stringify(body),
   });
+export const listGenerations = (projectId: string) =>
+  request<GenerationResponse[]>(`/projects/${projectId}/generations`);
 export const getGeneration = (projectId: string, generationId: string) =>
   request<GenerationResponse>(`/projects/${projectId}/generations/${generationId}`);
 export const iterateGeneration = (projectId: string, generationId: string, body: IterateRequest) =>
@@ -73,6 +75,8 @@ export const iterateGeneration = (projectId: string, generationId: string, body:
 
 export const triggerBuild = (projectId: string, body: BuildRequest) =>
   request<BuildResponse>(`/projects/${projectId}/builds`, { method: "POST", body: JSON.stringify(body) });
+export const listBuilds = (projectId: string) =>
+  request<BuildResponse[]>(`/projects/${projectId}/builds`);
 export const getBuildStatus = (projectId: string, buildId: string) =>
   request<BuildResponse>(`/projects/${projectId}/builds/${buildId}`);
 
@@ -82,11 +86,15 @@ export const stopDeployment = (deploymentId: string) =>
   request<DeploymentResponse>(`/deployments/${deploymentId}/stop`, { method: "POST" });
 export const getDeploymentStatus = (deploymentId: string) =>
   request<DeploymentResponse>(`/deployments/${deploymentId}`);
+export const listDeployments = (projectId: string) =>
+  request<DeploymentResponse[]>(`/projects/${projectId}/deployments`);
 
 export const provisionDatabase = (projectId: string, body: ProvisionDatabaseRequest) =>
   request<ServiceResponse>(`/projects/${projectId}/databases`, { method: "POST", body: JSON.stringify(body) });
 export const getConnectionString = (dbId: string) =>
   request<ConnectionStringResponse>(`/databases/${dbId}/connection-string`);
+export const deprovisionDatabase = (dbId: string) =>
+  request<void>(`/databases/${dbId}`, { method: "DELETE" });
 
 export const getSystemHealth = () => request<SystemHealth>("/system/health");
 export const getResourceEstimate = (projectId: string) =>

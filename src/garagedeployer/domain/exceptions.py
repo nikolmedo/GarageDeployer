@@ -59,26 +59,6 @@ class DeploymentFailedError(ContainerOrchestrationError):
     """Raised when deploy() fails after partial provisioning; wraps the root cause."""
 
 
-class TerraformOperationError(DomainError):
-    """Base class for Terraform/CDKTF infrastructure failures."""
-
-
-class TerraformSynthesisError(TerraformOperationError):
-    """Raised when generating (synthesizing) a project's CDKTF stack fails."""
-
-
-class TerraformApplyError(TerraformOperationError):
-    """Raised when applying a project's Terraform stack fails."""
-
-
-class TerraformPlanError(TerraformOperationError):
-    """Raised when planning a project's Terraform stack fails."""
-
-
-class TerraformDestroyError(TerraformOperationError):
-    """Raised when destroying a project's Terraform stack fails."""
-
-
 class RegistryOperationError(DomainError):
     """Base class for local Docker registry failures."""
 

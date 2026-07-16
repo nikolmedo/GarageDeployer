@@ -23,8 +23,6 @@ class Settings(BaseSettings):
     registry_host: str = "localhost"
     registry_port: int = 5000
     builds_dir: Path = Path("data/builds")
-    terraform_dir: Path = Path("data/terraform")
-    cdktf_executable: str = "cdktf"
     llm_provider: str = "anthropic"
     llm_model: str = "claude-opus-4-8"
     llm_max_retries: int = 3
@@ -33,12 +31,14 @@ class Settings(BaseSettings):
     openai_compat_base_url: str | None = None
     openai_compat_api_key: str | None = None
     openai_compat_model: str | None = None
-    generated_projects_dir: Path = Path("data/projects")
     databases_dir: Path = Path("data/databases")
     secrets_file: Path = Path("data/secrets.enc.json")
     db_health_check_timeout_seconds: float = 1.0
     db_health_check_retries: int = 10
-    cors_allowed_origins: list[str] = ["*"]
+    # Dev-friendly default: the production dashboard is served same-origin behind
+    # nginx, so CORS only matters for the local Next.js dev server. Widen via the
+    # GARAGEDEPLOYER_CORS_ALLOWED_ORIGINS env var when serving from another origin.
+    cors_allowed_origins: list[str] = ["http://localhost:3000", "http://localhost"]
 
     # --- Phase 8: auth (Part A) ---------------------------------------------------
     # Auth is OFF by default: with all three unset, every protected route behaves
@@ -57,6 +57,11 @@ class Settings(BaseSettings):
 
     # --- Phase 8: backups (Part D) ------------------------------------------------
     backups_dir: Path = Path("data/backups")
+
+    # --- Update checks --------------------------------------------------------------
+    # "owner/repo" whose GitHub releases are polled by the update checker.
+    github_repo: str = "nikolmedo/GarageDeployer"
+    update_check_timeout_seconds: float = 5.0
 
 
 @lru_cache

@@ -1,9 +1,8 @@
 """Shared image-resolution convention for DATABASE/CACHE services.
 
-`Service` (Phase 1) has no `image` field, so both the Docker orchestrator and the
-Terraform/CDKTF adapter need the same rule for turning a service into a concrete
-image reference. This module is the single source of truth for that rule so the two
-adapters cannot drift apart.
+`Service` (Phase 1) has no `image` field, so the Docker orchestrator and the database
+provisioner need the same rule for turning a service into a concrete image reference.
+This module is the single source of truth for that rule so adapters cannot drift apart.
 
 Two independent rules apply here, and they must not be conflated:
 - A DATABASE service with `db_type == SQLITE` is always skipped (file-based, no

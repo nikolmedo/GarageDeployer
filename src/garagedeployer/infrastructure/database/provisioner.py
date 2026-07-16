@@ -17,14 +17,18 @@ Design notes:
 """
 
 import asyncio
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import docker.errors as docker_errors
+
 from garagedeployer.domain.exceptions import (
     DatabaseHealthCheckError,
     DatabaseNotFoundError,
+    SecretNotFoundError,
     UnsupportedDatabaseTypeError,
 )
 from garagedeployer.domain.models.service import DatabaseType, Service, ServiceType
@@ -150,6 +154,42 @@ class DockerDatabaseProvisioner(DatabaseProvisioner):
         hostname = (container.name or "").lstrip("/")
 
         return _build_connection_string(db_type_enum, user, password, hostname, port, db_name)
+
+    async def deprovision(self, service: Service, project_id: UUID) -> None:
+        """Tear down a provisioned database: container, secret, and on-disk data.
+
+        Idempotent: every resource is derived from deterministic names
+        (`gd-{project_id}-db-{db_type}` container, `db-{project_id}-{db_type}`
+        secret, `databases_dir/{project_id}/{db_type}` data dir), so cleanup
+        works even when the container is already gone, and already-missing
+        resources are silent no-ops.
+        """
+        if service.db_type is None:
+            return
+
+        if service.db_type == DatabaseType.SQLITE:
+            sqlite_path = self._databases_dir / "sqlite" / f"{service.id}.sqlite3"
+            sqlite_path.unlink(missing_ok=True)
+            return
+
+        container_name = f"gd-{project_id}-db-{service.db_type.value}"
+        containers = await self._client.list_containers(
+            filters={"name": container_name}, all=True
+        )
+        for container in containers:
+            try:
+                await self._client.remove_container(container, force=True)
+            except docker_errors.NotFound:
+                pass  # already gone -- someone removed it out of band
+
+        try:
+            await self._secret_manager.delete(f"db-{project_id}-{service.db_type.value}")
+        except SecretNotFoundError:
+            pass  # never stored or already deleted
+
+        shutil.rmtree(
+            self._databases_dir / str(project_id) / service.db_type.value, ignore_errors=True
+        )
 
     def _provision_sqlite(self) -> Service:
         """Create a file-backed SQLite database. No container is ever involved."""

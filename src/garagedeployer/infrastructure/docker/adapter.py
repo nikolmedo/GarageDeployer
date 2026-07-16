@@ -113,6 +113,28 @@ class DockerContainerOrchestrator(ContainerOrchestrator):
                 f"Failed to create network for project {project_id}: {exc}"
             ) from exc
 
+    async def teardown_project(self, project_id: UUID) -> None:
+        """Remove every container and network labeled for a project.
+
+        Containers go first (force-removed, running or not), then the project's
+        networks -- a network cannot be removed while containers are attached.
+        Idempotent: NotFound means someone already removed the resource, which is
+        the outcome we wanted; other Docker errors propagate to the caller.
+        """
+        label_filter = {"label": f"{_LABEL_PROJECT_ID}={project_id}"}
+        containers = await self._client.list_containers(filters=label_filter, all=True)
+        for container in containers:
+            try:
+                await self._client.remove_container(container, force=True)
+            except docker_errors.NotFound:
+                pass
+        networks = await self._client.list_networks(filters=label_filter)
+        for network in networks:
+            try:
+                await self._client.remove_network(network)
+            except docker_errors.NotFound:
+                pass
+
     async def deploy(self, project: Project) -> Deployment:
         """Deploy every non-SQLite service of a project, network included."""
         deployment = Deployment(

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import typer
 
+from garagedeployer import __version__
 from garagedeployer.application.use_cases.create_project import CreateProject
 from garagedeployer.application.use_cases.list_projects import ListProjects
 from garagedeployer.config import get_settings
@@ -117,6 +118,37 @@ def system() -> None:
         disk_target = settings.data_dir if settings.data_dir.exists() else Path(".")
         usage = shutil.disk_usage(disk_target)
         typer.echo(f"Disk: {usage.used / usage.total * 100:.1f}% used")
+
+    asyncio.run(_run())
+
+
+@app.command(name="update-check")
+def update_check() -> None:
+    """Check GitHub releases for a newer GarageDeployer version."""
+
+    async def _run() -> None:
+        from garagedeployer.infrastructure.updates.checker import UpdateChecker, UpdateCheckError
+
+        settings = get_settings()
+        checker = UpdateChecker(
+            repo=settings.github_repo,
+            current_version=__version__,
+            timeout_seconds=settings.update_check_timeout_seconds,
+        )
+        try:
+            result = await checker.check()
+        except UpdateCheckError as exc:
+            typer.echo(f"Update check failed: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
+        if result.latest_version is None:
+            typer.echo(f"Running {result.current_version}; no releases published yet.")
+        elif result.update_available:
+            typer.echo(f"Update available: {result.current_version} -> {result.latest_version}")
+            if result.release_url:
+                typer.echo(f"Release notes: {result.release_url}")
+        else:
+            typer.echo(f"Up to date ({result.current_version}).")
 
     asyncio.run(_run())
 

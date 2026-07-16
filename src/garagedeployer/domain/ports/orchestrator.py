@@ -29,3 +29,11 @@ class ContainerOrchestrator(ABC):
     async def create_network(self, project_id: UUID) -> str:
         """Create an isolated network for a project and return its identifier."""
         ...
+
+    @abstractmethod
+    async def teardown_project(self, project_id: UUID) -> None:
+        """Remove every container and network belonging to a project.
+
+        Implementations must be idempotent: already-removed resources are no-ops.
+        """
+        ...

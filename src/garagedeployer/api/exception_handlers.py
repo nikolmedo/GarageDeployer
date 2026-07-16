@@ -45,7 +45,6 @@ from garagedeployer.domain.exceptions import (
     SecretNotFoundError,
     SecretsDetectedError,
     ServiceNotFoundError,
-    TerraformOperationError,
     UnsupportedDatabaseTypeError,
 )
 
@@ -90,7 +89,6 @@ def _register_400(app: FastAPI) -> None:
 def _register_503(app: FastAPI) -> None:
     for exc_class in (
         ContainerOrchestrationError,
-        TerraformOperationError,
         RegistryOperationError,
         BuildPipelineError,
         DatabaseProvisioningError,

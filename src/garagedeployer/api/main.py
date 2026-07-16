@@ -29,8 +29,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     # Ensure the default data directory exists before SQLite tries to open a file
     # under it -- sqlite3 does not create parent directories on its own, and every
-    # Settings path default (database_url, builds_dir, databases_dir, secrets_file,
-    # generated_projects_dir) lives under this directory by convention.
+    # Settings path default (database_url, builds_dir, databases_dir, secrets_file)
+    # lives under this directory by convention.
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     engine = get_engine(settings.database_url)
     await init_db(engine)

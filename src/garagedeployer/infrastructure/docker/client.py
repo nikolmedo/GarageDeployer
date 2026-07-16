@@ -29,6 +29,9 @@ class DockerClient:
         result: list[Any] = await asyncio.to_thread(self._client.networks.list, filters=filters)
         return result
 
+    async def remove_network(self, network: Any) -> None:
+        await asyncio.to_thread(network.remove)
+
     async def pull_image(self, repository: str, tag: str = "latest") -> Any:
         return await asyncio.to_thread(self._client.images.pull, repository, tag=tag)
 

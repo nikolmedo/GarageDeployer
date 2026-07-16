@@ -10,6 +10,7 @@ from garagedeployer.domain.exceptions import (
 from garagedeployer.domain.models.build import Build
 from garagedeployer.domain.models.deployment import Deployment
 from garagedeployer.domain.models.generation import Generation
+from garagedeployer.domain.models.project import Project
 from garagedeployer.domain.ports.db_provisioner import DatabaseProvisioner
 from garagedeployer.domain.ports.orchestrator import ContainerOrchestrator
 from garagedeployer.domain.ports.repository import ProjectRepository
@@ -59,6 +60,30 @@ class MonitorProject:
     async def get_connection_string(self, db_id: UUID) -> str:
         """Return the connection string for a provisioned database."""
         return await self._database_provisioner.get_connection_string(db_id)
+
+    async def list_generations(self, project_id: UUID) -> list[Generation]:
+        """Return every generation belonging to a project."""
+        return (await self._get_project(project_id)).generations
+
+    async def list_builds(self, project_id: UUID) -> list[Build]:
+        """Return every build belonging to a project."""
+        return (await self._get_project(project_id)).builds
+
+    async def list_deployments(self, project_id: UUID) -> list[Deployment]:
+        """Return the project's deployments as a list.
+
+        The domain persists at most one deployment per project
+        (`Project.current_deployment` is one-to-one), so this is a 0-or-1 list --
+        shaped as a list so the API contract won't break if history is added.
+        """
+        project = await self._get_project(project_id)
+        return [project.current_deployment] if project.current_deployment else []
+
+    async def _get_project(self, project_id: UUID) -> Project:
+        project = await self._project_repository.get(project_id)
+        if project is None:
+            raise ProjectNotFoundError(f"No project found with id {project_id}")
+        return project
 
     async def get_generation(self, project_id: UUID, generation_id: UUID) -> Generation:
         """Return a specific generation belonging to a project."""

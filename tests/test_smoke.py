@@ -151,6 +151,23 @@ def test_lifecycle_with_auth_on(client) -> None:
     _run_lifecycle(client, headers={"Authorization": "Bearer smokekey"})
 
 
+def test_package_version_matches_pyproject() -> None:
+    """Static guard: __version__ must stay in sync with pyproject.toml.
+
+    The release workflow tags releases from pyproject.toml while the update
+    checker compares GitHub tags against __version__ -- if they drift, every
+    install reports a phantom update (or misses a real one).
+    """
+    import tomllib
+
+    from garagedeployer import __version__
+
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    with pyproject.open("rb") as fh:
+        declared = tomllib.load(fh)["project"]["version"]
+    assert __version__ == declared
+
+
 def test_no_logger_call_interpolates_a_secret() -> None:
     """Static guard: no logger.* call may reference password/secret_key/connection_string."""
     src_root = Path(__file__).resolve().parent.parent / "src" / "garagedeployer"

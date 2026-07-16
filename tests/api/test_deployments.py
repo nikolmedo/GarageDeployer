@@ -80,3 +80,32 @@ def test_stream_deployment_status_sends_frame_then_completes(client) -> None:
         frame = websocket.receive_json()
         assert frame["id"] == str(deployment.id)
         assert frame["status"] == "running"
+
+
+def test_list_deployments_returns_current_deployment(client) -> None:
+    project_id = uuid4()
+    deployment = Deployment(
+        project_id=project_id, name="deploy-1", status=DeploymentStatus.RUNNING
+    )
+    use_case = AsyncMock()
+    use_case.list_deployments.return_value = [deployment]
+    app.dependency_overrides[get_monitor_project_use_case] = lambda: use_case
+
+    response = client.get(f"/api/v1/projects/{project_id}/deployments")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) == 1
+    assert body[0]["id"] == str(deployment.id)
+    use_case.list_deployments.assert_awaited_once_with(project_id)
+
+
+def test_list_deployments_without_deployment_returns_empty_list(client) -> None:
+    use_case = AsyncMock()
+    use_case.list_deployments.return_value = []
+    app.dependency_overrides[get_monitor_project_use_case] = lambda: use_case
+
+    response = client.get(f"/api/v1/projects/{uuid4()}/deployments")
+
+    assert response.status_code == 200
+    assert response.json() == []

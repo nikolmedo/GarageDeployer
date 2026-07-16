@@ -3,8 +3,13 @@
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from garagedeployer.api.dependencies import get_add_database_use_case, get_monitor_project_use_case
+from garagedeployer.api.dependencies import (
+    get_add_database_use_case,
+    get_monitor_project_use_case,
+    get_remove_database_use_case,
+)
 from garagedeployer.api.main import app
+from garagedeployer.domain.exceptions import DatabaseNotFoundError
 from garagedeployer.domain.models.service import DatabaseType, Service, ServiceType
 
 
@@ -38,15 +43,23 @@ def test_get_connection_string_returns_200(client) -> None:
     assert response.json() == {"connection_string": "postgresql://user:pass@host:5432/db"}
 
 
-def test_deprovision_database_returns_501(client) -> None:
+def test_deprovision_database_returns_204(client) -> None:
     db_id = uuid4()
+    use_case = AsyncMock()
+    app.dependency_overrides[get_remove_database_use_case] = lambda: use_case
 
     response = client.delete(f"/api/v1/databases/{db_id}")
 
-    assert response.status_code == 501
-    assert response.json() == {
-        "detail": (
-            "Database deprovisioning is not supported: the DatabaseProvisioner "
-            "port has no deprovision method (see Phase 5)."
-        )
-    }
+    assert response.status_code == 204
+    use_case.execute.assert_awaited_once_with(db_id)
+
+
+def test_deprovision_unknown_database_returns_404(client) -> None:
+    db_id = uuid4()
+    use_case = AsyncMock()
+    use_case.execute.side_effect = DatabaseNotFoundError(f"No database found with id {db_id}")
+    app.dependency_overrides[get_remove_database_use_case] = lambda: use_case
+
+    response = client.delete(f"/api/v1/databases/{db_id}")
+
+    assert response.status_code == 404

@@ -38,6 +38,17 @@ async def deploy_project(
     return DeploymentResponse.from_domain(deployment)
 
 
+@router.get("/projects/{project_id}/deployments", response_model=list[DeploymentResponse])
+async def list_deployments(
+    project_id: UUID,
+    use_case: MonitorProject = Depends(get_monitor_project_use_case),
+    _: None = Depends(require_api_key),
+) -> list[DeploymentResponse]:
+    """List the project's deployments (currently 0 or 1 -- the persisted current one)."""
+    deployments = await use_case.list_deployments(project_id)
+    return [DeploymentResponse.from_domain(d) for d in deployments]
+
+
 @router.post("/deployments/{deployment_id}/stop", response_model=DeploymentResponse)
 async def stop_deployment(
     deployment_id: UUID,

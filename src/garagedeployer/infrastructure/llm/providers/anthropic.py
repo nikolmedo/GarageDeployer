@@ -1,6 +1,6 @@
 """Anthropic LLM provider — uses the native async Anthropic SDK client.
 
-Unlike the Docker/Terraform adapters, this provider does NOT need `asyncio.to_thread`:
+Unlike the Docker adapters, this provider does NOT need `asyncio.to_thread`:
 the `anthropic` SDK ships a natively async client (`AsyncAnthropic`).
 """
 

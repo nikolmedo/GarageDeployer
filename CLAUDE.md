@@ -19,19 +19,18 @@ VibeDock: a self-hosted "vibe coding" platform — create apps from natural-lang
 
 **Architecture:** Hexagonal (Ports & Adapters) + Clean Architecture. A pure-Python domain core with zero infrastructure knowledge, wrapped by an application layer (use cases), exposed via a FastAPI REST API, and consumed by a Next.js dashboard.
 
-**Tech stack:** Python 3.12+, FastAPI, docker-py, CDK for Terraform (cdktf), SQLAlchemy + SQLite (async, aiosqlite), Anthropic API, uv (package manager), pytest. Frontend: Next.js 15, Tailwind, shadcn/ui.
+**Tech stack:** Python 3.12+, FastAPI, docker-py, SQLAlchemy + SQLite (async, aiosqlite), Anthropic API, uv (package manager), pytest. Frontend: Next.js 15, Tailwind, shadcn/ui.
 
-**Governing rule:** the domain core must import NOTHING from infrastructure, the API layer, Docker, Terraform, or FastAPI — only pure business models and ports (ABCs/interfaces). Infrastructure adapters depend on the domain, never the reverse.
+**Governing rule:** the domain core must import NOTHING from infrastructure, the API layer, Docker, or FastAPI — only pure business models and ports (ABCs/interfaces). Infrastructure adapters depend on the domain, never the reverse.
 
 ## Layer Map (target structure)
 
 ```
 src/domain/          pure business logic — models, ports (ABCs), domain services. No I/O, no framework imports.
 src/application/     use cases + DTOs, orchestrate domain + ports.
-src/infrastructure/  concrete adapters: docker/, terraform/, llm/, persistence/, build/.
+src/infrastructure/  concrete adapters: docker/, llm/, persistence/, build/.
 src/api/             FastAPI adapter — routes, DI wiring (Depends()), app factory.
 frontend/            Next.js dashboard, consumes the REST API.
-terraform/           CDKTF Python app (per-project IaC stacks under data/terraform/{id}/).
 ```
 
 The exhaustive directory tree (every file under each of the above) is documented in `vibedock-master-plan.md` — treat that as the source of truth rather than duplicating it here.

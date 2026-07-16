@@ -7,6 +7,7 @@ Behavior empirically verified against this FastAPI/Starlette version:
   rather than opening then closing.
 """
 
+from base64 import b64encode
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -150,6 +151,70 @@ def test_deployment_status_ws_correct_key_connects(client) -> None:
     did = uuid4()
     with client.websocket_connect(
         f"/api/v1/deployments/{did}/status?api_key=wskey"
+    ) as ws:
+        payload = ws.receive_json()
+        assert payload["status"] == "running"
+
+
+# --- WebSocket auth via Authorization header (Bearer / Basic) -----------------------
+
+
+def _basic_header(username: str, password: str) -> dict[str, str]:
+    token = b64encode(f"{username}:{password}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def test_ws_basic_only_config_no_credentials_is_denied(client) -> None:
+    _set_settings(basic_auth_username="admin", basic_auth_password="secret")
+    _override_monitor_for_build()
+    pid, bid = uuid4(), uuid4()
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(f"/api/v1/projects/{pid}/builds/{bid}/logs"):
+            pass
+
+
+def test_ws_basic_only_config_correct_basic_header_connects(client) -> None:
+    _set_settings(basic_auth_username="admin", basic_auth_password="secret")
+    _override_monitor_for_build()
+    pid, bid = uuid4(), uuid4()
+    with client.websocket_connect(
+        f"/api/v1/projects/{pid}/builds/{bid}/logs",
+        headers=_basic_header("admin", "secret"),
+    ) as ws:
+        assert ws.receive_text() == "done"
+
+
+def test_ws_basic_only_config_wrong_basic_password_is_denied(client) -> None:
+    _set_settings(basic_auth_username="admin", basic_auth_password="secret")
+    _override_monitor_for_build()
+    pid, bid = uuid4(), uuid4()
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(
+            f"/api/v1/projects/{pid}/builds/{bid}/logs",
+            headers=_basic_header("admin", "nope"),
+        ):
+            pass
+
+
+def test_ws_malformed_basic_header_is_denied(client) -> None:
+    _set_settings(basic_auth_username="admin", basic_auth_password="secret")
+    _override_monitor_for_build()
+    pid, bid = uuid4(), uuid4()
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(
+            f"/api/v1/projects/{pid}/builds/{bid}/logs",
+            headers={"Authorization": "Basic not-base64!!"},
+        ):
+            pass
+
+
+def test_ws_bearer_header_connects_without_query_param(client) -> None:
+    _set_settings(api_key="wskey")
+    _override_monitor_for_deployment()
+    did = uuid4()
+    with client.websocket_connect(
+        f"/api/v1/deployments/{did}/status",
+        headers={"Authorization": "Bearer wskey"},
     ) as ws:
         payload = ws.receive_json()
         assert payload["status"] == "running"

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from garagedeployer.api.dependencies import get_build_image_use_case, get_monitor_project_use_case
 from garagedeployer.api.main import app
-from garagedeployer.domain.exceptions import ProjectNotDeployableError
+from garagedeployer.domain.exceptions import ProjectNotDeployableError, ProjectNotFoundError
 from garagedeployer.domain.models.build import Build, BuildStatus
 
 
@@ -88,3 +88,33 @@ def test_stream_build_logs_sends_lines_then_completes(client) -> None:
         assert websocket.receive_text() == "line 2"
         complete_frame = websocket.receive_json()
         assert complete_frame == {"event": "complete", "status": "success"}
+
+
+def test_list_builds_returns_all(client) -> None:
+    project_id = uuid4()
+    builds = [
+        Build(project_id=project_id, name=f"build-{i}", status=BuildStatus.SUCCESS)
+        for i in range(3)
+    ]
+    use_case = AsyncMock()
+    use_case.list_builds.return_value = builds
+    app.dependency_overrides[get_monitor_project_use_case] = lambda: use_case
+
+    response = client.get(f"/api/v1/projects/{project_id}/builds")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 3
+    use_case.list_builds.assert_awaited_once_with(project_id)
+
+
+def test_list_builds_unknown_project_returns_404(client) -> None:
+    project_id = uuid4()
+    use_case = AsyncMock()
+    use_case.list_builds.side_effect = ProjectNotFoundError(
+        f"No project found with id {project_id}"
+    )
+    app.dependency_overrides[get_monitor_project_use_case] = lambda: use_case
+
+    response = client.get(f"/api/v1/projects/{project_id}/builds")
+
+    assert response.status_code == 404
