@@ -28,6 +28,21 @@ def test_create_build_returns_201(client) -> None:
     assert response.json()["id"] == str(build.id)
 
 
+def test_create_build_without_generation_id_returns_201(client) -> None:
+    """Workspace-only builds (imported projects) omit generation_id entirely."""
+    project_id = uuid4()
+    build = _make_build(project_id)
+    use_case = AsyncMock()
+    use_case.execute.return_value = build
+    app.dependency_overrides[get_build_image_use_case] = lambda: use_case
+
+    response = client.post(f"/api/v1/projects/{project_id}/builds", json={})
+
+    assert response.status_code == 201
+    assert response.json()["id"] == str(build.id)
+    use_case.execute.assert_awaited_once_with(project_id, None)
+
+
 def test_create_build_not_deployable_returns_400(client) -> None:
     project_id = uuid4()
     use_case = AsyncMock()

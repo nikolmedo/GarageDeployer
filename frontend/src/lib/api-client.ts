@@ -13,6 +13,15 @@ import type {
   DockerImage,
   DockerContainer,
   SystemHealth,
+  FileListResponse,
+  FileContentResponse,
+  GitStatusResponse,
+  GitDiffResponse,
+  CommitInfo,
+  CommitRequest,
+  ImportProjectRequest,
+  GenerationStartResponse,
+  GenerationProgressResponse,
 } from "./api-types";
 
 // Tolerates an empty string on purpose: in the future docker-compose+nginx same-origin
@@ -58,11 +67,15 @@ export const listProjects = () => request<ProjectResponse[]>("/projects");
 export const getProject = (id: string) => request<ProjectResponse>(`/projects/${id}`);
 export const deleteProject = (id: string) => request<void>(`/projects/${id}`, { method: "DELETE" });
 
+// Generation runs as a background task on the backend: the POST answers 202
+// immediately; progress arrives via getGenerationProgress or the WS stream.
 export const triggerGeneration = (projectId: string, body: GenerateRequest) =>
-  request<GenerationResponse>(`/projects/${projectId}/generations`, {
+  request<GenerationStartResponse>(`/projects/${projectId}/generations`, {
     method: "POST",
     body: JSON.stringify(body),
   });
+export const getGenerationProgress = (projectId: string, generationId: string) =>
+  request<GenerationProgressResponse>(`/projects/${projectId}/generations/${generationId}/progress`);
 export const listGenerations = (projectId: string) =>
   request<GenerationResponse[]>(`/projects/${projectId}/generations`);
 export const getGeneration = (projectId: string, generationId: string) =>
@@ -95,6 +108,46 @@ export const getConnectionString = (dbId: string) =>
   request<ConnectionStringResponse>(`/databases/${dbId}/connection-string`);
 export const deprovisionDatabase = (dbId: string) =>
   request<void>(`/databases/${dbId}`, { method: "DELETE" });
+
+/** Workspace file paths are POSIX-relative; encode each segment but keep "/"
+ * separators so FastAPI's `{path:path}` converter sees the original layout. */
+function encodePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+export const listProjectFiles = (projectId: string) =>
+  request<FileListResponse>(`/projects/${projectId}/files`);
+export const getProjectFile = (projectId: string, path: string) =>
+  request<FileContentResponse>(`/projects/${projectId}/files/${encodePath(path)}`);
+export const saveProjectFile = (projectId: string, path: string, content: string) =>
+  request<void>(`/projects/${projectId}/files/${encodePath(path)}`, {
+    method: "PUT",
+    body: JSON.stringify({ content }),
+  });
+export const deleteProjectFile = (projectId: string, path: string) =>
+  request<void>(`/projects/${projectId}/files/${encodePath(path)}`, { method: "DELETE" });
+export const materializeWorkspace = (projectId: string, generationId: string) =>
+  request<void>(`/projects/${projectId}/workspace/materialize`, {
+    method: "POST",
+    body: JSON.stringify({ generation_id: generationId }),
+  });
+
+export const getGitStatus = (projectId: string) =>
+  request<GitStatusResponse>(`/projects/${projectId}/git/status`);
+export const getGitDiff = (projectId: string, path?: string) =>
+  request<GitDiffResponse>(
+    `/projects/${projectId}/git/diff${path ? `?path=${encodeURIComponent(path)}` : ""}`,
+  );
+export const commitChanges = (projectId: string, body: CommitRequest) =>
+  request<CommitInfo>(`/projects/${projectId}/git/commits`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+export const listCommits = (projectId: string, limit = 50) =>
+  request<CommitInfo[]>(`/projects/${projectId}/git/commits?limit=${limit}`);
+
+export const importProject = (body: ImportProjectRequest) =>
+  request<ProjectResponse>("/projects/import", { method: "POST", body: JSON.stringify(body) });
 
 export const getSystemHealth = () => request<SystemHealth>("/system/health");
 export const getResourceEstimate = (projectId: string) =>

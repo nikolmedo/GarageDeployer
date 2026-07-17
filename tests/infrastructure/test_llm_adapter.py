@@ -49,7 +49,7 @@ _UNPARSEABLE_RESPONSE = "Sure, here is your app! (no file blocks at all)"
 
 
 class _FakeProvider(LLMProvider):
-    """Minimal concrete LLMProvider for adapter-level tests."""
+    """Minimal concrete LLMProvider for adapter-level tests (inherits base stream())."""
 
     def __init__(
         self, responses: list[str] | None = None, exception: Exception | None = None
@@ -63,6 +63,29 @@ class _FakeProvider(LLMProvider):
         if self._exception is not None:
             raise self._exception
         return self._responses.pop(0)
+
+
+class _FakeStreamingProvider(LLMProvider):
+    """Concrete LLMProvider with a native chunked stream().
+
+    `complete()` raises so any test using this provider proves the adapter took
+    the streaming path, not the buffered one.
+    """
+
+    def __init__(self, chunks: list[str], fail_after: int | None = None) -> None:
+        self._chunks = chunks
+        self._fail_after = fail_after  # raise LLMProviderError after N chunks
+        self.stream_calls = 0
+
+    async def complete(self, system_prompt: str, user_prompt: str, *, max_tokens: int) -> str:
+        raise AssertionError("buffered complete() must not be used when streaming")
+
+    async def stream(self, system_prompt: str, user_prompt: str, *, max_tokens: int) -> Any:
+        self.stream_calls += 1
+        for index, chunk in enumerate(self._chunks):
+            if self._fail_after is not None and index >= self._fail_after:
+                raise LLMProviderError("stream died mid-response")
+            yield chunk
 
 
 class _FakeAnthropicStream:
@@ -159,6 +182,121 @@ async def test_generate_raises_llm_provider_error_when_all_providers_fail() -> N
         await adapter.generate("build me a todo list app", context)
 
 
+# --- CodeGeneratorAdapter streaming previews (Phase 5b) ------------------------------
+
+
+def _split_into_chunks(text: str, size: int) -> list[str]:
+    return [text[i : i + size] for i in range(0, len(text), size)]
+
+
+async def test_generate_with_on_file_streams_previews_in_order_and_matches_buffered() -> None:
+    provider = _FakeStreamingProvider(_split_into_chunks(_VALID_RESPONSE, 7))
+    adapter = CodeGeneratorAdapter([provider])
+    previews: list[tuple[str, str]] = []
+
+    generation = await adapter.generate(
+        "build me a todo list app",
+        {"project_id": uuid4()},
+        on_file=lambda path, content: previews.append((path, content)),
+    )
+
+    # Per-file callback order follows the response order.
+    assert [path for path, _ in previews] == ["Dockerfile", "main.py"]
+    # The persisted result is identical to what buffered mode would produce...
+    assert generation.result_code == parse_llm_response(_VALID_RESPONSE)
+    # ...and identical to what was previewed.
+    assert dict(previews) == generation.result_code
+    assert provider.stream_calls == 1
+
+
+async def test_generate_without_on_file_keeps_the_buffered_path() -> None:
+    provider = _FakeProvider(responses=[_VALID_RESPONSE])
+    adapter = CodeGeneratorAdapter([provider])
+
+    generation = await adapter.generate("build me a todo list app", {"project_id": uuid4()})
+
+    assert len(provider.calls) == 1  # complete() used, not stream()
+    assert generation.result_code == parse_llm_response(_VALID_RESPONSE)
+
+
+async def test_buffered_default_stream_still_delivers_previews_in_one_burst() -> None:
+    # _FakeProvider inherits the base stream(), which yields complete() once.
+    provider = _FakeProvider(responses=[_VALID_RESPONSE])
+    adapter = CodeGeneratorAdapter([provider])
+    previews: list[tuple[str, str]] = []
+
+    generation = await adapter.generate(
+        "build me a todo list app",
+        {"project_id": uuid4()},
+        on_file=lambda path, content: previews.append((path, content)),
+    )
+
+    assert dict(previews) == generation.result_code
+
+
+async def test_streaming_preview_withholds_secret_file_but_generation_still_fails() -> None:
+    provider = _FakeStreamingProvider(_split_into_chunks(_SECRET_RESPONSE, 11))
+    adapter = CodeGeneratorAdapter([provider])
+    previews: list[tuple[str, str]] = []
+
+    with pytest.raises(SecretsDetectedError):
+        await adapter.generate(
+            "build me a todo list app",
+            {"project_id": uuid4()},
+            on_file=lambda path, content: previews.append((path, content)),
+        )
+
+    # The clean file was previewed; the secret-bearing one was withheld.
+    assert [path for path, _ in previews] == ["Dockerfile"]
+
+
+async def test_streaming_failure_falls_back_to_next_provider() -> None:
+    dying = _FakeStreamingProvider(_split_into_chunks(_VALID_RESPONSE, 30), fail_after=1)
+    healthy = _FakeStreamingProvider(_split_into_chunks(_VALID_RESPONSE, 30))
+    adapter = CodeGeneratorAdapter([dying, healthy])
+    previews: list[tuple[str, str]] = []
+
+    generation = await adapter.generate(
+        "build me a todo list app",
+        {"project_id": uuid4()},
+        on_file=lambda path, content: previews.append((path, content)),
+    )
+
+    assert dying.stream_calls == 1
+    assert healthy.stream_calls == 1
+    assert generation.result_code == parse_llm_response(_VALID_RESPONSE)
+    # The fallback provider re-emits from a fresh buffer; the final previews
+    # cover the full authoritative file set.
+    assert dict(previews) == generation.result_code
+
+
+async def test_streaming_all_providers_fail_raises_llm_provider_error() -> None:
+    adapter = CodeGeneratorAdapter(
+        [_FakeStreamingProvider(["chunk"], fail_after=0) for _ in range(2)]
+    )
+
+    with pytest.raises(LLMProviderError):
+        await adapter.generate(
+            "build me a todo list app",
+            {"project_id": uuid4()},
+            on_file=lambda path, content: None,
+        )
+
+
+async def test_failing_on_file_callback_never_breaks_the_generation() -> None:
+    provider = _FakeStreamingProvider(_split_into_chunks(_VALID_RESPONSE, 13))
+    adapter = CodeGeneratorAdapter([provider])
+
+    def _exploding_callback(path: str, content: str) -> None:
+        raise RuntimeError("browser went away")
+
+    generation = await adapter.generate(
+        "build me a todo list app", {"project_id": uuid4()}, on_file=_exploding_callback
+    )
+
+    assert generation.result_code == parse_llm_response(_VALID_RESPONSE)
+
+
 # --- CodeGeneratorAdapter.iterate --------------------------------------------------
 
 
@@ -239,6 +377,92 @@ async def test_anthropic_provider_raises_llm_provider_error_after_exhausting_ret
 
     assert exc_info.value.__cause__ is not None
     assert client.messages.stream.call_count == 3
+
+
+# --- AnthropicProvider.stream (Phase 5b) ----------------------------------------------
+
+
+def _connection_error() -> anthropic.APIConnectionError:
+    return anthropic.APIConnectionError(
+        request=httpx.Request("POST", "https://api.anthropic.com")
+    )
+
+
+class _MidStreamFailingStream:
+    """Fake stream that yields one delta and then dies (network drop mid-response)."""
+
+    async def __aenter__(self) -> "_MidStreamFailingStream":
+        return self
+
+    async def __aexit__(self, *exc_info: Any) -> bool:
+        return False
+
+    @property
+    def text_stream(self) -> Any:
+        async def _gen() -> Any:
+            yield "partial"
+            raise _connection_error()
+
+        return _gen()
+
+
+async def test_anthropic_stream_yields_text_deltas() -> None:
+    client = MagicMock()
+    client.messages.stream = MagicMock(
+        return_value=_FakeAnthropicStream(["--- FILE: a.py ---\n", "x\n--- END FILE ---"])
+    )
+    provider = AnthropicProvider(api_key="fake-api-key", model="claude-opus-4-8", client=client)
+
+    chunks = [
+        chunk
+        async for chunk in provider.stream("system prompt", "user prompt", max_tokens=100)
+    ]
+
+    assert chunks == ["--- FILE: a.py ---\n", "x\n--- END FILE ---"]
+
+
+async def test_anthropic_stream_retries_before_first_delta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "garagedeployer.infrastructure.llm.providers.anthropic.asyncio.sleep",
+        AsyncMock(),
+    )
+    client = MagicMock()
+    client.messages.stream = MagicMock(
+        side_effect=[_rate_limit_error(), _FakeAnthropicStream(["Hello", " world"])]
+    )
+    provider = AnthropicProvider(
+        api_key="fake-api-key",
+        model="claude-opus-4-8",
+        client=client,
+        max_retries=3,
+        base_delay_seconds=0.01,
+    )
+
+    chunks = [
+        chunk
+        async for chunk in provider.stream("system prompt", "user prompt", max_tokens=100)
+    ]
+
+    assert chunks == ["Hello", " world"]
+    assert client.messages.stream.call_count == 2
+
+
+async def test_anthropic_stream_mid_response_failure_raises_without_retry() -> None:
+    client = MagicMock()
+    client.messages.stream = MagicMock(return_value=_MidStreamFailingStream())
+    provider = AnthropicProvider(
+        api_key="fake-api-key", model="claude-opus-4-8", client=client, max_retries=3
+    )
+
+    received: list[str] = []
+    with pytest.raises(LLMProviderError):
+        async for chunk in provider.stream("system prompt", "user prompt", max_tokens=100):
+            received.append(chunk)
+
+    assert received == ["partial"]  # deltas already delivered are not replayed
+    assert client.messages.stream.call_count == 1  # no transparent retry after yielding
 
 
 # --- OpenAICompatProvider ------------------------------------------------------------

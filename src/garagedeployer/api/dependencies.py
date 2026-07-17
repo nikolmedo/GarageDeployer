@@ -22,7 +22,10 @@ from garagedeployer.application.use_cases.delete_project import DeleteProject
 from garagedeployer.application.use_cases.deploy_project import DeployProject
 from garagedeployer.application.use_cases.generate_code import GenerateCode
 from garagedeployer.application.use_cases.get_project import GetProject
+from garagedeployer.application.use_cases.git_operations import GitOperations
+from garagedeployer.application.use_cases.import_project import ImportProject
 from garagedeployer.application.use_cases.list_projects import ListProjects
+from garagedeployer.application.use_cases.manage_workspace import ManageWorkspace
 from garagedeployer.application.use_cases.monitor_project import MonitorProject
 from garagedeployer.application.use_cases.remove_database import RemoveDatabase
 from garagedeployer.application.use_cases.stop_deployment import StopDeployment
@@ -33,12 +36,16 @@ from garagedeployer.domain.ports.db_provisioner import DatabaseProvisioner
 from garagedeployer.domain.ports.orchestrator import ContainerOrchestrator
 from garagedeployer.domain.ports.repository import ProjectRepository
 from garagedeployer.domain.ports.secret_manager import SecretManager
+from garagedeployer.domain.ports.version_control import VersionControl
+from garagedeployer.domain.ports.workspace import Workspace
 from garagedeployer.infrastructure.build.adapter import DockerBuildPipeline
 from garagedeployer.infrastructure.database.provisioner import DockerDatabaseProvisioner
 from garagedeployer.infrastructure.docker.adapter import DockerContainerOrchestrator
 from garagedeployer.infrastructure.docker.client import DockerClient
 from garagedeployer.infrastructure.docker.registry import LocalDockerRegistry
+from garagedeployer.infrastructure.git.adapter import SubprocessGit
 from garagedeployer.infrastructure.llm.adapter import CodeGeneratorAdapter
+from garagedeployer.infrastructure.llm.progress import GenerationProgressTracker
 from garagedeployer.infrastructure.llm.providers.anthropic import AnthropicProvider
 from garagedeployer.infrastructure.llm.providers.base import LLMProvider
 from garagedeployer.infrastructure.llm.providers.openai_compat import OpenAICompatProvider
@@ -48,6 +55,7 @@ from garagedeployer.infrastructure.persistence.database import (
     get_sessionmaker as _get_persistence_sessionmaker,
 )
 from garagedeployer.infrastructure.secrets.manager import DockerSecretManager, derive_fernet_key
+from garagedeployer.infrastructure.workspace.adapter import LocalWorkspace
 
 # --- Layer 1: port-level providers -----------------------------------------------
 
@@ -101,7 +109,26 @@ def get_container_orchestrator(
 
 
 def get_build_pipeline(settings: Settings = Depends(get_settings)) -> BuildPipeline:
-    return DockerBuildPipeline(get_docker_client(), get_registry(settings), settings.builds_dir)
+    return DockerBuildPipeline(
+        get_docker_client(),
+        get_registry(settings),
+        settings.builds_dir,
+        projects_dir=settings.projects_dir,
+    )
+
+
+def get_workspace(settings: Settings = Depends(get_settings)) -> Workspace:
+    return LocalWorkspace(settings.projects_dir)
+
+
+def get_version_control() -> VersionControl:
+    return SubprocessGit()
+
+
+@lru_cache
+def get_generation_progress_tracker() -> GenerationProgressTracker:
+    """Return the process-wide singleton tracking background generations."""
+    return GenerationProgressTracker()
 
 
 def get_secret_manager(settings: Settings = Depends(get_settings)) -> SecretManager:
@@ -188,8 +215,39 @@ def get_generate_code_use_case(
     repo: ProjectRepository = Depends(get_project_repository),
     generator: CodeGenerator = Depends(get_code_generator),
     settings: Settings = Depends(get_settings),
+    workspace: Workspace = Depends(get_workspace),
+    version_control: VersionControl = Depends(get_version_control),
 ) -> GenerateCode:
-    return GenerateCode(repo, generator, timeout_seconds=settings.generation_timeout_seconds)
+    return GenerateCode(
+        repo,
+        generator,
+        timeout_seconds=settings.generation_timeout_seconds,
+        workspace=workspace,
+        version_control=version_control,
+    )
+
+
+def get_manage_workspace_use_case(
+    repo: ProjectRepository = Depends(get_project_repository),
+    workspace: Workspace = Depends(get_workspace),
+) -> ManageWorkspace:
+    return ManageWorkspace(repo, workspace)
+
+
+def get_git_operations_use_case(
+    repo: ProjectRepository = Depends(get_project_repository),
+    workspace: Workspace = Depends(get_workspace),
+    version_control: VersionControl = Depends(get_version_control),
+) -> GitOperations:
+    return GitOperations(repo, workspace, version_control)
+
+
+def get_import_project_use_case(
+    repo: ProjectRepository = Depends(get_project_repository),
+    workspace: Workspace = Depends(get_workspace),
+    version_control: VersionControl = Depends(get_version_control),
+) -> ImportProject:
+    return ImportProject(repo, workspace, version_control)
 
 
 def get_build_image_use_case(

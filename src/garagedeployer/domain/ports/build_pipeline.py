@@ -13,9 +13,13 @@ class BuildPipeline(ABC):
 
     @abstractmethod
     async def build(
-        self, project: Project, code: Generation, timeout_seconds: float | None = None
+        self, project: Project, code: Generation | None, timeout_seconds: float | None = None
     ) -> Build:
-        """Build generated code for a project and return the resulting build.
+        """Build project code for a project and return the resulting build.
+
+        `code` may be None for workspace-only builds (e.g. imported projects):
+        the implementation then builds from the project's persistent workspace
+        instead of a generation's `result_code`.
 
         If `timeout_seconds` is set, the build is bounded by that wall-clock budget;
         on timeout the returned Build has status FAILED (it is never raised).

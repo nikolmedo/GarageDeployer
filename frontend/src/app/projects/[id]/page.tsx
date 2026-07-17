@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -179,11 +180,14 @@ function CodeTab({ projectId }: { projectId: string }) {
 
   const generations = generationsQuery.data ?? [];
   if (generations.length === 0) {
+    // Imported projects have workspace files but no generations, so the
+    // editor link stays available here too.
     return (
-      <div className="pt-4">
+      <div className="flex flex-col gap-4 pt-4">
+        <Button className="self-start" render={<Link href={`/projects/${projectId}/editor`}>Open in Editor</Link>} />
         <EmptyState
           title="No generations yet"
-          description="Generate code for this project from the New App page or the API."
+          description="Generate code for this project from the New App page, import a repository, or use the API."
         />
       </div>
     );
@@ -193,6 +197,7 @@ function CodeTab({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex flex-col gap-4 pt-4">
+      <Button className="self-start" render={<Link href={`/projects/${projectId}/editor`}>Open in Editor</Link>} />
       <CodeViewer files={mostRecent.files} />
       <IterationPanel projectId={projectId} generationId={mostRecent.id} />
     </div>

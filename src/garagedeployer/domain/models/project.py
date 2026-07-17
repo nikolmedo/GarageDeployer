@@ -30,7 +30,9 @@ class ProjectStatus(str, Enum):
 
 
 _ALLOWED_TRANSITIONS: dict[ProjectStatus, set[ProjectStatus]] = {
-    ProjectStatus.DRAFT: {ProjectStatus.GENERATING},
+    # DRAFT -> BUILDING supports imported projects (git clone), which have a
+    # workspace but never went through a code generation.
+    ProjectStatus.DRAFT: {ProjectStatus.GENERATING, ProjectStatus.BUILDING},
     ProjectStatus.GENERATING: {ProjectStatus.BUILDING, ProjectStatus.FAILED},
     ProjectStatus.BUILDING: {ProjectStatus.DEPLOYED, ProjectStatus.FAILED},
     ProjectStatus.DEPLOYED: {ProjectStatus.STOPPED, ProjectStatus.FAILED},

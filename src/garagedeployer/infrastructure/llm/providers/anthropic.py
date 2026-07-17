@@ -5,6 +5,7 @@ the `anthropic` SDK ships a natively async client (`AsyncAnthropic`).
 """
 
 import asyncio
+from collections.abc import AsyncIterator
 
 import anthropic
 
@@ -46,6 +47,46 @@ class AnthropicProvider(LLMProvider):
                 last_exc = exc
             except (anthropic.APIConnectionError, anthropic.APIStatusError) as exc:
                 last_exc = exc
+            if attempt < self._max_retries:
+                await asyncio.sleep(self._base_delay * (2**attempt))
+        raise LLMProviderError(
+            f"Anthropic provider failed after {self._max_retries} retries"
+        ) from last_exc
+
+    async def stream(
+        self, system_prompt: str, user_prompt: str, *, max_tokens: int
+    ) -> AsyncIterator[str]:
+        """Yield text deltas as the model produces them (Phase 5b live generation).
+
+        Retry semantics differ from `complete()` on one point: retries only
+        happen for failures that occur BEFORE any text was yielded. Once the
+        consumer has received deltas, a transparent retry would replay text it
+        already processed, so a mid-stream failure surfaces immediately as
+        `LLMProviderError` (the adapter's provider-fallback chain decides what
+        happens next).
+        """
+        last_exc: Exception | None = None
+        for attempt in range(self._max_retries + 1):
+            yielded = False
+            try:
+                async with self._client.messages.stream(
+                    model=self._model,
+                    max_tokens=max_tokens,
+                    system=system_prompt,
+                    messages=[{"role": "user", "content": user_prompt}],
+                ) as stream:
+                    async for text in stream.text_stream:
+                        yielded = True
+                        yield text
+                    return
+            except anthropic.RateLimitError as exc:
+                last_exc = exc
+            except (anthropic.APIConnectionError, anthropic.APIStatusError) as exc:
+                last_exc = exc
+            if yielded:
+                raise LLMProviderError(
+                    "Anthropic stream failed mid-response"
+                ) from last_exc
             if attempt < self._max_retries:
                 await asyncio.sleep(self._base_delay * (2**attempt))
         raise LLMProviderError(

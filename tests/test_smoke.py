@@ -9,6 +9,7 @@ plus a static guard that no logger.* call interpolates a secret.
 """
 
 import re
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -22,6 +23,7 @@ from garagedeployer.api.dependencies import (
     get_deploy_project_use_case,
     get_generate_code_use_case,
     get_get_project_use_case,
+    get_monitor_project_use_case,
 )
 from garagedeployer.api.main import app
 from garagedeployer.application.use_cases.build_image import BuildImage
@@ -29,6 +31,7 @@ from garagedeployer.application.use_cases.create_project import CreateProject
 from garagedeployer.application.use_cases.deploy_project import DeployProject
 from garagedeployer.application.use_cases.generate_code import GenerateCode
 from garagedeployer.application.use_cases.get_project import GetProject
+from garagedeployer.application.use_cases.monitor_project import MonitorProject
 from garagedeployer.config import Settings, get_settings
 from garagedeployer.domain.models.build import Build, BuildStatus
 from garagedeployer.domain.models.deployment import Deployment, DeploymentStatus
@@ -77,6 +80,10 @@ def _wire_use_cases() -> None:
     app.dependency_overrides[get_deploy_project_use_case] = lambda: DeployProject(
         repo, container_orchestrator, database_provisioner, secret_manager
     )
+    # MonitorProject backs the generation progress endpoint polled in _run_lifecycle.
+    app.dependency_overrides[get_monitor_project_use_case] = lambda: MonitorProject(
+        repo, container_orchestrator, database_provisioner
+    )
     return code_generator, build_pipeline, container_orchestrator
 
 
@@ -107,8 +114,21 @@ def _run_lifecycle(client: TestClient, headers: dict[str, str]) -> None:
         json={"prompt": "build me a todo app"},
         headers=headers,
     )
-    assert gen.status_code == 201
+    assert gen.status_code == 202
     generation_id = gen.json()["id"]
+
+    # Phase 5a: generation runs in the background -- poll progress to completion.
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        progress = client.get(
+            f"/api/v1/projects/{project_id}/generations/{generation_id}/progress",
+            headers=headers,
+        )
+        if progress.status_code == 200 and progress.json()["status"] == "complete":
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("generation never completed in the background")
 
     build = Build(project_id=UUID(project_id), name="smoke-demo-build", status=BuildStatus.SUCCESS)
     build_pipeline.build.return_value = build

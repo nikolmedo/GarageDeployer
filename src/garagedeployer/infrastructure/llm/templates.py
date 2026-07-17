@@ -27,7 +27,10 @@ _COMMON_REQUIREMENTS = (
     "API keys, passwords, or tokens.\n"
 )
 
-_FILE_BLOCK_RE = re.compile(
+# Public: the ONE canonical fence grammar. `parse_llm_response` (buffered) and
+# `streaming.IncrementalFileParser` (progressive) both match against this exact
+# pattern, so a block is "complete" for streaming iff it would parse buffered.
+FILE_BLOCK_RE = re.compile(
     r"--- FILE: (?P<path>[^\n]+?) ---\n(?P<content>.*?)\n--- END FILE ---",
     re.DOTALL,
 )
@@ -100,7 +103,7 @@ def iteration_system_prompt(existing_files: dict[str, str], feedback: str) -> st
 
 def parse_llm_response(raw: str) -> dict[str, str]:
     """Parse an LLM's delimiter-formatted response into a path -> content mapping."""
-    matches = list(_FILE_BLOCK_RE.finditer(raw))
+    matches = list(FILE_BLOCK_RE.finditer(raw))
     if not matches:
         raise InvalidGeneratedCodeError("LLM response contained no parseable FILE blocks")
     return {m.group("path").strip(): m.group("content") for m in matches}

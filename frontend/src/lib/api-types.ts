@@ -58,6 +58,22 @@ export interface GenerateRequest {
   services?: string[];
 }
 
+// POST /projects/{id}/generations now runs in the background and answers 202
+// with this minimal shape; the full GenerationResponse is available later via
+// GET /projects/{id}/generations/{gid} once the background task persists it.
+export interface GenerationStartResponse {
+  id: string;
+  status: "running";
+}
+
+export type GenerationProgressStatus = "running" | "complete" | "failed";
+
+export interface GenerationProgressResponse {
+  status: GenerationProgressStatus;
+  files_so_far: string[];
+  error?: string;
+}
+
 export interface IterateRequest {
   feedback: string;
 }
@@ -90,6 +106,57 @@ export interface ProvisionDatabaseRequest {
 
 export interface ConnectionStringResponse {
   connection_string: string;
+}
+
+// Workspace file endpoints (Phase: in-browser editor).
+export interface FileEntry {
+  path: string;
+  size: number;
+}
+
+export interface FileListResponse {
+  files: FileEntry[];
+}
+
+export interface FileContentResponse {
+  path: string;
+  content: string;
+}
+
+// Git endpoints. The backend answers 503 when git is not installed on the host.
+export type GitChangeState = "added" | "modified" | "deleted" | "untracked";
+
+export interface GitChange {
+  path: string;
+  state: GitChangeState;
+}
+
+export interface GitStatusResponse {
+  initialized: boolean;
+  branch: string;
+  clean: boolean;
+  changes: GitChange[];
+}
+
+export interface GitDiffResponse {
+  diff: string;
+}
+
+export interface CommitInfo {
+  sha: string;
+  message: string;
+  author: string;
+  timestamp: string;
+}
+
+export interface CommitRequest {
+  message: string;
+  paths?: string[];
+}
+
+export interface ImportProjectRequest {
+  name: string;
+  git_url: string;
 }
 
 // The following two shapes are NOT Pydantic schemas -- they're hand-built dicts
