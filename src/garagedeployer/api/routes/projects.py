@@ -8,12 +8,18 @@ from garagedeployer.api.dependencies import (
     get_create_project_use_case,
     get_delete_project_use_case,
     get_get_project_use_case,
+    get_import_project_use_case,
     get_list_projects_use_case,
 )
-from garagedeployer.api.schemas import CreateProjectRequest, ProjectResponse
+from garagedeployer.api.schemas import (
+    CreateProjectRequest,
+    ImportProjectRequest,
+    ProjectResponse,
+)
 from garagedeployer.application.use_cases.create_project import CreateProject
 from garagedeployer.application.use_cases.delete_project import DeleteProject
 from garagedeployer.application.use_cases.get_project import GetProject
+from garagedeployer.application.use_cases.import_project import ImportProject
 from garagedeployer.application.use_cases.list_projects import ListProjects
 from garagedeployer.domain.models.service import Service
 
@@ -38,6 +44,20 @@ async def create_project(
         for s in body.services
     ]
     project = await use_case.execute(body.name, services)
+    return ProjectResponse.from_domain(project)
+
+
+# NOTE: registered before "/projects/{project_id}" so the literal "import"
+# segment is never captured by the UUID path parameter.
+@router.post(
+    "/projects/import", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED
+)
+async def import_project(
+    body: ImportProjectRequest,
+    use_case: ImportProject = Depends(get_import_project_use_case),
+) -> ProjectResponse:
+    """Import an existing git repository (https:// only) as a new project."""
+    project = await use_case.execute(body.name, body.git_url)
     return ProjectResponse.from_domain(project)
 
 

@@ -6,6 +6,7 @@ a REAL instance wired against the fake repository; only the outer ports
 (CodeGenerator/BuildPipeline/ContainerOrchestrator/DatabaseProvisioner) are mocked.
 """
 
+import time
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from garagedeployer.api.dependencies import (
     get_deploy_project_use_case,
     get_generate_code_use_case,
     get_get_project_use_case,
+    get_monitor_project_use_case,
 )
 from garagedeployer.api.main import app
 from garagedeployer.application.use_cases.build_image import BuildImage
@@ -22,6 +24,7 @@ from garagedeployer.application.use_cases.create_project import CreateProject
 from garagedeployer.application.use_cases.deploy_project import DeployProject
 from garagedeployer.application.use_cases.generate_code import GenerateCode
 from garagedeployer.application.use_cases.get_project import GetProject
+from garagedeployer.application.use_cases.monitor_project import MonitorProject
 from garagedeployer.domain.models.build import Build, BuildStatus
 from garagedeployer.domain.models.deployment import Deployment, DeploymentStatus
 from garagedeployer.domain.models.generation import Generation, GenerationStatus
@@ -66,6 +69,10 @@ def test_full_lifecycle_create_generate_build_deploy(client) -> None:
     app.dependency_overrides[get_deploy_project_use_case] = lambda: DeployProject(
         repo, container_orchestrator, database_provisioner, secret_manager
     )
+    # MonitorProject backs the generation progress endpoint polled below.
+    app.dependency_overrides[get_monitor_project_use_case] = lambda: MonitorProject(
+        repo, container_orchestrator, database_provisioner
+    )
 
     # 1. Create a project with an initial WEB_APP service (required for deployability).
     create_response = client.post(
@@ -78,7 +85,9 @@ def test_full_lifecycle_create_generate_build_deploy(client) -> None:
     assert create_response.status_code == 201
     project_id = create_response.json()["id"]
 
-    # 2. Trigger a code generation.
+    # 2. Trigger a code generation (Phase 5a: 202 + background task, so poll
+    # the progress endpoint until it completes). The generation id returned by
+    # the 202 body is the pre-allocated id the persisted Generation ends up with.
     generation = Generation(
         project_id=UUID(project_id),
         name="gen-1",
@@ -91,9 +100,21 @@ def test_full_lifecycle_create_generate_build_deploy(client) -> None:
         f"/api/v1/projects/{project_id}/generations",
         json={"prompt": "build me a todo app"},
     )
-    assert generate_response.status_code == 201
-    generation_id = generate_response.json()["id"]
-    assert generation_id == str(generation.id)
+    assert generate_response.status_code == 202
+    body = generate_response.json()
+    assert body["status"] == "running"
+    generation_id = body["id"]
+
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        progress = client.get(
+            f"/api/v1/projects/{project_id}/generations/{generation_id}/progress"
+        )
+        if progress.status_code == 200 and progress.json()["status"] == "complete":
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("generation never completed in the background")
 
     # 3. Trigger a build of that generation, using the REAL generation_id captured above.
     build = Build(

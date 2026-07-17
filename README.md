@@ -197,6 +197,7 @@ All settings use the `GARAGEDEPLOYER_` env-var prefix and can be set in `.env`
 | `GARAGEDEPLOYER_DB_HEALTH_CHECK_RETRIES` | int | `10` | DB health-check retry count. |
 | `GARAGEDEPLOYER_BUILDS_DIR` | path | `data/builds` | Build-context cache directory. |
 | `GARAGEDEPLOYER_DATABASES_DIR` | path | `data/databases` | Provisioned-DB data directory. |
+| `GARAGEDEPLOYER_PROJECTS_DIR` | path | `data/projects` | Persistent per-project workspaces (editable, git-backed working trees). |
 | `GARAGEDEPLOYER_SECRETS_FILE` | path | `data/secrets.enc.json` | Encrypted secrets store. |
 | `GARAGEDEPLOYER_BACKUPS_DIR` | path | `data/backups` | Default backup output directory. |
 | `GARAGEDEPLOYER_GITHUB_REPO` | str | `nikolmedo/GarageDeployer` | GitHub repo polled for release updates. |

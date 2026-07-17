@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     openai_compat_api_key: str | None = None
     openai_compat_model: str | None = None
     databases_dir: Path = Path("data/databases")
+    # Persistent per-project workspaces (editable working trees, git-backed).
+    projects_dir: Path = Path("data/projects")
     secrets_file: Path = Path("data/secrets.enc.json")
     db_health_check_timeout_seconds: float = 1.0
     db_health_check_retries: int = 10

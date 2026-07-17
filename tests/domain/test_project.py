@@ -103,6 +103,15 @@ def test_transition_to_invalid_raises() -> None:
         project.transition_to(ProjectStatus.DEPLOYED)
 
 
+def test_transition_draft_to_building_succeeds() -> None:
+    """Imported projects (git clone, no generation) build straight from DRAFT."""
+    project = Project(name="demo")
+
+    project.transition_to(ProjectStatus.BUILDING)
+
+    assert project.status == ProjectStatus.BUILDING
+
+
 def test_mark_for_deployment_succeeds_when_deployable() -> None:
     project = Project(name="demo")
     project.add_service(_web_app_service())

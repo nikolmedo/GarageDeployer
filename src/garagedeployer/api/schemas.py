@@ -15,6 +15,8 @@ from garagedeployer.domain.models.deployment import Deployment, DeploymentStatus
 from garagedeployer.domain.models.generation import Generation, GenerationStatus
 from garagedeployer.domain.models.project import Project, ProjectStatus
 from garagedeployer.domain.models.service import DatabaseType, Service, ServiceType
+from garagedeployer.domain.models.vcs import CommitInfo, FileChange, RepoStatus
+from garagedeployer.domain.models.workspace import FileEntry
 
 
 class ServiceCreate(BaseModel):
@@ -140,9 +142,13 @@ class BuildResponse(BaseModel):
 
 
 class BuildRequest(BaseModel):
-    """Request body to trigger a build of a specific generation."""
+    """Request body to trigger a build.
 
-    generation_id: UUID
+    `generation_id=None` (or an empty body) requests a workspace-only build --
+    used by imported projects, which have a workspace but no Generation.
+    """
+
+    generation_id: UUID | None = None
 
 
 class DeploymentResponse(BaseModel):
@@ -177,3 +183,137 @@ class ConnectionStringResponse(BaseModel):
     """Response body carrying a database connection string."""
 
     connection_string: str
+
+
+# --- Workspace (file browsing/editing) ----------------------------------------------
+
+
+class FileEntryResponse(BaseModel):
+    """Response body describing one workspace file."""
+
+    path: str
+    size: int
+
+    @classmethod
+    def from_domain(cls, entry: FileEntry) -> "FileEntryResponse":
+        return cls(path=entry.path, size=entry.size)
+
+
+class FileListResponse(BaseModel):
+    """Response body listing every file in a project workspace."""
+
+    files: list[FileEntryResponse]
+
+
+class FileContentResponse(BaseModel):
+    """Response body carrying the text content of one workspace file."""
+
+    path: str
+    content: str
+
+
+class FileWriteRequest(BaseModel):
+    """Request body to create or overwrite one workspace file."""
+
+    content: str
+
+
+class MaterializeWorkspaceRequest(BaseModel):
+    """Request body to backfill a workspace from a stored generation."""
+
+    generation_id: UUID
+
+
+# --- Git ----------------------------------------------------------------------------
+
+
+class FileChangeResponse(BaseModel):
+    """Response body describing one changed path in the working tree."""
+
+    path: str
+    state: str
+
+    @classmethod
+    def from_domain(cls, change: FileChange) -> "FileChangeResponse":
+        return cls(path=change.path, state=change.state)
+
+
+class GitStatusResponse(BaseModel):
+    """Response body describing a project repository's working-tree status."""
+
+    initialized: bool
+    branch: str | None
+    clean: bool
+    changes: list[FileChangeResponse]
+
+    @classmethod
+    def from_domain(cls, status: RepoStatus) -> "GitStatusResponse":
+        return cls(
+            initialized=status.initialized,
+            branch=status.branch,
+            clean=status.clean,
+            changes=[FileChangeResponse.from_domain(c) for c in status.changes],
+        )
+
+
+class GitDiffResponse(BaseModel):
+    """Response body carrying a unified diff of uncommitted changes."""
+
+    diff: str
+
+
+class CommitRequest(BaseModel):
+    """Request body to commit workspace changes (all paths when `paths` is None)."""
+
+    message: str
+    paths: list[str] | None = None
+
+
+class CommitInfoResponse(BaseModel):
+    """Response body describing one commit."""
+
+    sha: str
+    message: str
+    author: str
+    timestamp: datetime
+
+    @classmethod
+    def from_domain(cls, commit: CommitInfo) -> "CommitInfoResponse":
+        return cls(
+            sha=commit.sha,
+            message=commit.message,
+            author=commit.author,
+            timestamp=commit.timestamp,
+        )
+
+
+# --- Import from git ----------------------------------------------------------------
+
+
+class ImportProjectRequest(BaseModel):
+    """Request body to import an existing git repository as a new project."""
+
+    name: str
+    git_url: str
+
+
+# --- Background generation (Phase 5a) ------------------------------------------------
+
+
+class GenerationStartedResponse(BaseModel):
+    """202 response body: the generation was accepted and runs in the background."""
+
+    id: UUID
+    status: str = "running"
+
+
+class GenerationProgressResponse(BaseModel):
+    """Response body describing a background generation's progress.
+
+    `files_so_far` lists the paths already produced; contents stream over the
+    companion WebSocket (`.../stream`).
+    """
+
+    status: str  # running | complete | failed
+    files_so_far: list[str] = Field(default_factory=list)
+    error: str | None = None

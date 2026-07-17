@@ -10,7 +10,16 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from garagedeployer.api.exception_handlers import register_exception_handlers
-from garagedeployer.api.routes import builds, databases, deployments, generation, projects, system
+from garagedeployer.api.routes import (
+    builds,
+    databases,
+    deployments,
+    generation,
+    git,
+    projects,
+    system,
+    workspace,
+)
 from garagedeployer.api.security import require_api_key
 from garagedeployer.config import get_settings
 from garagedeployer.infrastructure.docker.client import DockerClient
@@ -91,20 +100,23 @@ def create_app() -> FastAPI:
         """Liveness check. Always returns 200 with a static payload."""
         return {"status": "ok"}
 
-    # projects/generation/databases have no WebSocket routes, so whole-router
-    # header-based auth is safe. builds/deployments/system apply auth per-route
-    # instead (WS routes need the query-param variant; /system/health stays public).
+    # projects/databases/workspace/git have no WebSocket routes, so whole-router
+    # header-based auth is safe. builds/deployments/system/generation apply auth
+    # per-route instead (WS routes need the query-param variant; /system/health
+    # stays public; generation gained a WS stream in Phase 5a).
     app.include_router(
         projects.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
     )
-    app.include_router(
-        generation.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
-    )
+    app.include_router(generation.router, prefix="/api/v1")
     app.include_router(builds.router, prefix="/api/v1")
     app.include_router(deployments.router, prefix="/api/v1")
     app.include_router(
         databases.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
     )
+    app.include_router(
+        workspace.router, prefix="/api/v1", dependencies=[Depends(require_api_key)]
+    )
+    app.include_router(git.router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
     app.include_router(system.router, prefix="/api/v1")
 
     register_exception_handlers(app)

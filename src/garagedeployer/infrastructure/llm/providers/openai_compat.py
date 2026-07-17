@@ -4,6 +4,12 @@ Talks directly to the OpenAI Chat Completions REST wire format via `httpx`, rath
 than depending on the `openai` SDK package. "OpenAI-compatible" describes the wire
 format (used by many self-hosted and third-party inference servers), not a
 dependency on OpenAI's own SDK.
+
+Streaming (Phase 5b): this provider deliberately does NOT override
+`LLMProvider.stream` -- it inherits the base implementation, which buffers via
+`complete()` and yields the full response as one chunk. Live per-file preview
+therefore degrades gracefully to a single end-of-run burst on this backend;
+implementing SSE (`stream: true`) parsing is a possible later enhancement.
 """
 
 import asyncio

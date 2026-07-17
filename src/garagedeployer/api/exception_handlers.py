@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from garagedeployer.domain.exceptions import (
+    BinaryFileError,
     BuildNotFoundError,
     BuildPipelineError,
     CodeGenerationError,
@@ -31,12 +32,16 @@ from garagedeployer.domain.exceptions import (
     DeploymentOrchestrationError,
     DomainError,
     DuplicateDatabaseTypeError,
+    FileNotInWorkspaceError,
+    FileTooLargeError,
     GenerationNotFoundError,
     GenerationTimeoutError,
     InvalidGenerationContextError,
+    InvalidGitUrlError,
     InvalidStatusTransitionError,
     MissingDockerfileError,
     NoBuildableServiceError,
+    NothingToCommitError,
     PathTraversalError,
     ProjectNotDeployableError,
     ProjectNotFoundError,
@@ -46,6 +51,8 @@ from garagedeployer.domain.exceptions import (
     SecretsDetectedError,
     ServiceNotFoundError,
     UnsupportedDatabaseTypeError,
+    VersionControlError,
+    WorkspaceNotFoundError,
 )
 
 
@@ -53,6 +60,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     """Register every domain-exception-to-HTTP-status-code mapping on the app."""
     _register_404(app)
     _register_400(app)
+    _register_415(app)
     _register_503(app)
     _register_504(app)
     _register_500(app)
@@ -67,6 +75,8 @@ def _register_404(app: FastAPI) -> None:
         DeploymentNotFoundError,
         DatabaseNotFoundError,
         SecretNotFoundError,
+        WorkspaceNotFoundError,
+        FileNotInWorkspaceError,
     ):
         app.add_exception_handler(exc_class, _make_handler(404))
 
@@ -82,8 +92,16 @@ def _register_400(app: FastAPI) -> None:
         SecretsDetectedError,
         MissingDockerfileError,
         NoBuildableServiceError,
+        InvalidGitUrlError,
+        NothingToCommitError,
     ):
         app.add_exception_handler(exc_class, _make_handler(400))
+
+
+def _register_415(app: FastAPI) -> None:
+    # Unsupported Media Type: the workspace file API is text-only and bounded.
+    for exc_class in (BinaryFileError, FileTooLargeError):
+        app.add_exception_handler(exc_class, _make_handler(415))
 
 
 def _register_503(app: FastAPI) -> None:
@@ -95,6 +113,9 @@ def _register_503(app: FastAPI) -> None:
         SecretManagementError,
         CodeGenerationError,
         DeploymentOrchestrationError,
+        # GitNotAvailableError and GitCommandError resolve here via their base;
+        # NothingToCommitError (also a subclass) is explicitly registered at 400.
+        VersionControlError,
     ):
         app.add_exception_handler(exc_class, _make_handler(503))
 

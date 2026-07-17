@@ -61,6 +61,67 @@ export function useBuildLogsSocket(projectId: string, buildId: string | null): B
   return state;
 }
 
+export interface GenerationStreamFile {
+  path: string;
+  content: string;
+}
+
+export interface GenerationStreamState {
+  files: GenerationStreamFile[];
+  status: "connecting" | "streaming" | "complete" | "failed" | "error";
+  error?: string;
+}
+
+/**
+ * Mirrors the backend's poll-and-close WebSocket at
+ * /api/v1/projects/{projectId}/generations/{generationId}/stream (see
+ * routes/generation.py): the server sends `{"event":"file","path","content"}`
+ * frames as files are produced, then a single terminal frame
+ * `{"event":"complete"}` or `{"event":"failed","error"}` before closing.
+ */
+export function useGenerationStreamSocket(
+  projectId: string,
+  generationId: string | null,
+): GenerationStreamState {
+  const [state, setState] = useState<GenerationStreamState>({ files: [], status: "connecting" });
+
+  useEffect(() => {
+    if (!generationId) return;
+    // Like useBuildLogsSocket, callers remount (key={generationId}) when the id
+    // changes, so state resets to its initial value naturally.
+    const ws = new WebSocket(
+      `${wsBase()}/projects/${projectId}/generations/${generationId}/stream${wsAuthQuery()}`,
+    );
+
+    ws.onopen = () => setState((s) => ({ ...s, status: "streaming" }));
+    ws.onmessage = (ev) => {
+      let frame: { event?: string; path?: string; content?: string; error?: string };
+      try {
+        frame = JSON.parse(ev.data);
+      } catch {
+        return; // Malformed frame -> ignore.
+      }
+      if (frame.event === "file" && typeof frame.path === "string") {
+        const file = { path: frame.path, content: frame.content ?? "" };
+        setState((s) => ({ ...s, files: [...s.files.filter((f) => f.path !== file.path), file] }));
+      } else if (frame.event === "complete") {
+        setState((s) => ({ ...s, status: "complete" }));
+      } else if (frame.event === "failed") {
+        setState((s) => ({ ...s, status: "failed", error: frame.error }));
+      }
+    };
+    ws.onerror = () => setState((s) => (s.status === "complete" || s.status === "failed" ? s : { ...s, status: "error" }));
+    ws.onclose = () =>
+      setState((s) =>
+        s.status === "streaming" || s.status === "connecting" ? { ...s, status: "error" } : s,
+      );
+
+    return () => ws.close();
+  }, [projectId, generationId]);
+
+  return state;
+}
+
 /**
  * Mirrors the backend's poll-and-close WebSocket at
  * /api/v1/deployments/{deploymentId}/status (see routes/deployments.py): the server

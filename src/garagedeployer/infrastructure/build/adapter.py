@@ -25,6 +25,8 @@ Design notes:
 """
 
 import asyncio
+import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -32,6 +34,7 @@ import docker.errors as docker_errors
 
 from garagedeployer.domain.exceptions import (
     BuildNotFoundError,
+    BuildPipelineError,
     ImagePruningError,
     NoBuildableServiceError,
 )
@@ -64,10 +67,34 @@ def _container_port(service: Service, default: int) -> int:
     return next(iter(service.port_mapping), default)
 
 
-def _tag_names(build_count: int, code: Generation) -> list[str]:
+def _tag_names(build_count: int, code: Generation | None) -> list[str]:
     version = f"v{build_count}"
-    timestamp = code.created_at.strftime("%Y%m%d%H%M%S")
+    stamp_source = code.created_at if code is not None else datetime.now(UTC)
+    timestamp = stamp_source.strftime("%Y%m%d%H%M%S")
     return ["latest", version, timestamp]
+
+
+_MAX_SNIFF_BYTES = 1024 * 1024  # cap per-file reads when sniffing a build context
+
+
+def _read_context_files(build_dir: Path) -> dict[str, str]:
+    """Rebuild a path -> content map from a copied build context.
+
+    Used for framework detection / Dockerfile generation on workspace builds.
+    Binary or oversized files are skipped -- detection only needs manifests.
+    """
+    files: dict[str, str] = {}
+    for path in build_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.stat().st_size > _MAX_SNIFF_BYTES:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        files[path.relative_to(build_dir).as_posix()] = content
+    return files
 
 
 class DockerBuildPipeline(BuildPipeline):
@@ -79,19 +106,28 @@ class DockerBuildPipeline(BuildPipeline):
         registry: LocalDockerRegistry | None = None,
         builds_dir: Path = Path("data/builds"),
         keep_n_images: int = 5,
+        projects_dir: Path | None = None,
     ) -> None:
         self._client = client or DockerClient()
         self._registry = registry or LocalDockerRegistry(self._client)
         self._builds_dir = builds_dir
         self._keep_n_images = keep_n_images
+        # When set, builds prefer the persistent workspace at
+        # {projects_dir}/{project_id} over Generation.result_code (D4): otherwise
+        # user edits made in the editor would never reach deployments.
+        self._projects_dir = projects_dir
         self._lock = asyncio.Lock()
         self._builds: dict[UUID, Build] = {}
         self._build_counts: dict[UUID, int] = {}
 
     async def build(
-        self, project: Project, code: Generation, timeout_seconds: float | None = None
+        self, project: Project, code: Generation | None, timeout_seconds: float | None = None
     ) -> Build:
-        """Build generated code into an image, tag it, push it, and prune old images.
+        """Build project code into an image, tag it, push it, and prune old images.
+
+        The build context comes from the project's persistent workspace when one
+        exists (D4), otherwise from `code.result_code`. `code=None` is a
+        workspace-only build (e.g. an imported project).
 
         Like the rest of this adapter, this never raises for a build failure (only the
         `NoBuildableServiceError` precondition raises): the returned Build carries the
@@ -107,13 +143,18 @@ class DockerBuildPipeline(BuildPipeline):
             build.status = BuildStatus.BUILDING
             build.append_log(f"Build {build.id} started for service '{service.name}'")
             try:
-                build_dir = self._write_build_context(code)
-                framework = detect_framework(code.result_code)
+                build_dir, context_files = self._write_build_context(build, code)
+                framework = detect_framework(context_files)
                 port = _container_port(service, _DEFAULT_PORTS[framework])
                 build.append_log(f"Detected framework: {framework.value}")
 
-                dockerfile = generate_dockerfile(framework, code.result_code, port)
-                (build_dir / "Dockerfile").write_text(dockerfile)
+                if "Dockerfile" in context_files:
+                    # An authored Dockerfile (imported repo or edited workspace)
+                    # always wins over the generated one.
+                    build.append_log("Using existing Dockerfile from build context")
+                else:
+                    dockerfile = generate_dockerfile(framework, context_files, port)
+                    (build_dir / "Dockerfile").write_text(dockerfile)
                 (build_dir / ".dockerignore").write_text(_DOCKERIGNORE)
 
                 repository = self._registry.repository_for(project.id, service.name)
@@ -121,8 +162,9 @@ class DockerBuildPipeline(BuildPipeline):
                     "garagedeployer.managed": "true",
                     "garagedeployer.project_id": str(project.id),
                     "garagedeployer.service_name": service.name,
-                    "garagedeployer.generation_id": str(code.id),
                 }
+                if code is not None:
+                    labels["garagedeployer.generation_id"] = str(code.id)
                 image, log_lines = await self._client.build_image_with_logs(
                     path=str(build_dir), tag=f"{repository}:latest", labels=labels
                 )
@@ -209,10 +251,38 @@ class DockerBuildPipeline(BuildPipeline):
                 continue
         return removed
 
-    def _write_build_context(self, code: Generation) -> Path:
-        build_dir = self._builds_dir / str(code.project_id) / str(code.id)
+    def _write_build_context(
+        self, build: Build, code: Generation | None
+    ) -> tuple[Path, dict[str, str]]:
+        """Assemble the build context directory and return it with its file map.
+
+        Prefers the persistent workspace (copied, excluding `.git/`) so user edits
+        reach deployments; falls back to `code.result_code` when no workspace
+        exists. Raises `BuildPipelineError` when neither source is available
+        (caught by `_run_build` -> Build FAILED).
+        """
+        context_id = str(code.id) if code is not None else str(build.id)
+        build_dir = self._builds_dir / str(build.project_id) / context_id
+
+        workspace_dir = (
+            self._projects_dir / str(build.project_id)
+            if self._projects_dir is not None
+            else None
+        )
+        if workspace_dir is not None and workspace_dir.is_dir():
+            if build_dir.exists():
+                shutil.rmtree(build_dir)
+            shutil.copytree(
+                workspace_dir, build_dir, ignore=shutil.ignore_patterns(".git")
+            )
+            return build_dir, _read_context_files(build_dir)
+
+        if code is None:
+            raise BuildPipelineError(
+                f"Project {build.project_id} has no workspace and no generation to build from"
+            )
         for rel_path, content in code.result_code.items():
             target = build_dir / rel_path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content)
-        return build_dir
+        return build_dir, dict(code.result_code)

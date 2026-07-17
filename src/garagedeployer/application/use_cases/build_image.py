@@ -24,17 +24,26 @@ class BuildImage:
         # watchdog: build() returns a FAILED Build on timeout, handled below.
         self._timeout_seconds = timeout_seconds
 
-    async def execute(self, project_id: UUID, generation_id: UUID) -> Build:
-        """Build a specific generation of a project's code and record the result."""
+    async def execute(self, project_id: UUID, generation_id: UUID | None = None) -> Build:
+        """Build a project's code and record the result.
+
+        `generation_id=None` requests a workspace-only build (e.g. an imported
+        project with no Generation); the pipeline then builds from the project's
+        persistent workspace.
+        """
         project = await self._project_repository.get(project_id)
         if project is None:
             raise ProjectNotFoundError(f"No project found with id {project_id}")
 
-        generation = next((g for g in project.generations if g.id == generation_id), None)
-        if generation is None:
-            raise GenerationNotFoundError(
-                f"No generation {generation_id} found in project {project_id}"
+        generation = None
+        if generation_id is not None:
+            generation = next(
+                (g for g in project.generations if g.id == generation_id), None
             )
+            if generation is None:
+                raise GenerationNotFoundError(
+                    f"No generation {generation_id} found in project {project_id}"
+                )
 
         project.mark_for_deployment()  # validate_deployable() + transition_to(BUILDING)
 

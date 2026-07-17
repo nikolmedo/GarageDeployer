@@ -4,28 +4,14 @@ Infrastructure — real disk I/O. Guards against path traversal in LLM-generated
 relative paths before ever touching the filesystem.
 """
 
-import re
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-from garagedeployer.domain.exceptions import PathTraversalError
 from garagedeployer.domain.models.generation import Generation
+from garagedeployer.infrastructure.workspace.paths import safe_join
 
-
-def _safe_join(base: Path, rel_path: str) -> Path:
-    if not rel_path or rel_path.strip() != rel_path:
-        raise PathTraversalError(f"Invalid path: {rel_path!r}")
-    candidate = PurePosixPath(rel_path)
-    if candidate.is_absolute() or ".." in candidate.parts:
-        raise PathTraversalError(f"Unsafe path in generated code: {rel_path!r}")
-    if re.match(r"^[a-zA-Z]:[\\/]", rel_path) or rel_path.startswith("\\\\") or rel_path.startswith(
-        "/"
-    ):
-        raise PathTraversalError(f"Unsafe path in generated code: {rel_path!r}")
-    resolved_base = base.resolve()
-    target = (resolved_base / Path(rel_path)).resolve()
-    if not target.is_relative_to(resolved_base):
-        raise PathTraversalError(f"Path escapes project directory: {rel_path!r}")
-    return target
+# Canonical implementation now lives in infrastructure/workspace/paths.py; kept
+# under its historical private name so existing imports/tests stay valid.
+_safe_join = safe_join
 
 
 def write_generation(generation: Generation, base_dir: Path) -> Path:

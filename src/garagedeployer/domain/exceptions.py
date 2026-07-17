@@ -153,3 +153,43 @@ class GenerationNotFoundError(CodeGenerationError):
 
 class GenerationTimeoutError(CodeGenerationError):
     """Raised when code generation does not complete within its configured timeout."""
+
+
+class WorkspaceError(DomainError):
+    """Base class for project-workspace (working tree) failures."""
+
+
+class WorkspaceNotFoundError(WorkspaceError):
+    """Raised when a project has no workspace directory on disk."""
+
+
+class FileNotInWorkspaceError(WorkspaceError):
+    """Raised when a requested path does not exist inside a project workspace."""
+
+
+class BinaryFileError(WorkspaceError):
+    """Raised when reading a workspace file that is not valid UTF-8 text."""
+
+
+class FileTooLargeError(WorkspaceError):
+    """Raised when reading a workspace file above the configured size cap."""
+
+
+class VersionControlError(DomainError):
+    """Base class for version-control infrastructure failures."""
+
+
+class GitNotAvailableError(VersionControlError):
+    """Raised when the `git` executable cannot be found on the host."""
+
+
+class GitCommandError(VersionControlError):
+    """Raised when a git command exits with a non-zero status."""
+
+
+class NothingToCommitError(VersionControlError):
+    """Raised when a commit is requested but the working tree has no changes."""
+
+
+class InvalidGitUrlError(DomainError):
+    """Raised when an import URL is not an acceptable https:// git remote."""
